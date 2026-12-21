@@ -1,0 +1,32 @@
+name: L4 checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-psa:
+    name: Type-check and test PSA
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install L4 1.7.119
+        env:
+          L4_VSIX_URL: https://github.com/legalese/l4-ide/releases/download/l4-ide-build-119/l4-vscode-linux-x64-1.7.119.vsix
+          L4_VSIX_SHA256: 385f9ef23665afb6bd1775e83f294b7fa94128e1b753c888039c304454e0dc69
+        run: |
+          archive="$RUNNER_TEMP/l4.vsix"
+          curl --fail --silent --show-error --location --retry 3 "$L4_VSIX_URL" --output "$archive"
+          printf '%s  %s\n' "$L4_VSIX_SHA256" "$archive" | sha256sum --check
+          unzip -p "$archive" extension/bin/linux-x64/l4 > "$RUNNER_TEMP/l4"
+          chmod +x "$RUNNER_TEMP/l4"
+
+      - name: Run L4 type checks and scenario tests
+        run: python3 psa/verify.py "$RUNNER_TEMP/l4"
