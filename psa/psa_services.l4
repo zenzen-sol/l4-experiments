@@ -1,0 +1,293 @@
+IMPORT psa_core
+IMPORT daydate
+IMPORT prelude
+
+§ `Preamble and Articles 1 and 2`
+
+GIVEN executedByBoth IS A BOOLEAN
+      executingEntityIsCustomerOrAffiliate IS A BOOLEAN
+GIVETH A BOOLEAN
+`separate Schedule contract and Supplier performance duties attach` MEANS
+    executedByBoth AND executingEntityIsCustomerOrAffiliate
+
+GIVEN userIsScheduleCustomerOrAffiliate IS A BOOLEAN
+GIVETH A BOOLEAN
+`may use Services and Deliverables` MEANS userIsScheduleCustomerOrAffiliate
+
+GIVEN interfacingWork IS A BOOLEAN
+      cooperationRequestedReasonablyOrRequired IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier coordination with interfacing work required` MEANS
+    interfacingWork AND cooperationRequestedReasonablyOrRequired
+
+`each Party may obtain services elsewhere` MEANS TRUE
+
+GIVEN screeningCompletedUnderCustomerPolicy IS A BOOLEAN
+GIVETH A BOOLEAN
+`personnel may be assigned under screening clause` MEANS screeningCompletedUnderCustomerPolicy
+
+GIVEN ordinaryCourse IS A BOOLEAN
+      dedicated IS A BOOLEAN
+      materialToPerformance IS A BOOLEAN
+      priorWrittenApproval IS A BOOLEAN
+GIVETH A BOOLEAN
+`third-party services or products permitted` MEANS
+    priorWrittenApproval OR (ordinaryCourse AND (NOT dedicated) AND (NOT materialToPerformance))
+
+GIVEN isSupplierPersonnel IS A BOOLEAN
+GIVETH A BOOLEAN
+`personnel conduct is Supplier responsibility` MEANS isSupplierPersonnel
+
+GIVEN atSiteOrAccessingCustomerDataOrSystems IS A BOOLEAN
+      policiesNotifiedInWriting IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier must inform and enforce site and security policies` MEANS
+    atSiteOrAccessingCustomerDataOrSystems AND policiesNotifiedInWriting
+
+DECLARE ScreeningRemedies HAS
+    customerMayTerminateSchedule IS A BOOLEAN
+    customerMayRequireImmediateReassignment IS A BOOLEAN
+    customerOwesBackgroundExplanationOrInformation IS A BOOLEAN
+
+GIVEN missingPromptCompleteQuestionnaire IS A BOOLEAN
+      unsatisfactoryInvestigationInCustomerJudgment IS A BOOLEAN
+      inaccurateInCustomerJudgment IS A BOOLEAN
+      unverifiableToCustomerSatisfaction IS A BOOLEAN
+      disclosureRequiredByLaw IS A BOOLEAN
+GIVETH A ScreeningRemedies
+`screening remedies` MEANS ScreeningRemedies available available disclosureRequiredByLaw
+  WHERE
+    available MEANS missingPromptCompleteQuestionnaire OR unsatisfactoryInvestigationInCustomerJudgment
+        OR inaccurateInCustomerJudgment OR unverifiableToCustomerSatisfaction
+
+DECLARE ProjectManagementDuties HAS
+    eachPartyMustDesignatePrimaryManager IS A BOOLEAN
+    supplierMustManageSuperviseDirectAndEnforceObligations IS A BOOLEAN
+    supplierMustCoordinateWithCustomerManagerAndFollowSchedule IS A BOOLEAN
+    supplierMustEnsureContinuity IS A BOOLEAN
+    partiesMayDesignateKeyPersonnel IS A BOOLEAN
+
+GIVEN scheduleInOperation IS A BOOLEAN
+GIVETH A ProjectManagementDuties
+`project management duties` MEANS
+    ProjectManagementDuties scheduleInOperation scheduleInOperation scheduleInOperation scheduleInOperation scheduleInOperation
+
+GIVEN supplierProjectManagerOrDesignatedKey IS A BOOLEAN
+      reassigningToAnotherSupplierClient IS A BOOLEAN
+      employeeRequestedForPersonalOrFamilyReasons IS A BOOLEAN
+      customerApprovedBeforeReassignment IS A BOOLEAN
+GIVETH A BOOLEAN
+`personnel reassignment permitted` MEANS
+    (NOT (supplierProjectManagerOrDesignatedKey AND reassigningToAnotherSupplierClient))
+        OR employeeRequestedForPersonalOrFamilyReasons OR customerApprovedBeforeReassignment
+
+DECLARE PersonnelConcernAssessment HAS
+    partiesMustMeetPromptly IS A BOOLEAN
+    concernDeadline IS A MAYBE DATE
+    customerMayRequireQualifiedReplacement IS A BOOLEAN
+
+GIVEN concernReasonable IS A BOOLEAN
+      initialNoticeReceived IS A MAYBE DATE
+      resolvedToReasonableSatisfactionOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A PersonnelConcernAssessment
+`assess personnel concern` MEANS PersonnelConcernAssessment notified deadline (status = Missed OR status = PerformedLate)
+  WHERE
+    notified MEANS concernReasonable AND `has happened by` initialNoticeReceived asOf
+    deadline MEANS IF notified THEN `days after known date` initialNoticeReceived 14 ELSE NOTHING
+    status MEANS `dated duty status` deadline resolvedToReasonableSatisfactionOn asOf
+
+GIVEN chargeOn IS A DATE
+      customerConfirmedSkillsAndOrientationOn IS A MAYBE DATE
+GIVETH A BOOLEAN
+`replacement charge permitted` MEANS `has happened by` customerConfirmedSkillsAndOrientationOn chargeOn
+
+`replacement implies Customer approval of dismissal` MEANS FALSE
+
+DECLARE PersonnelNDA HAS
+    executeInAdvance IS A BOOLEAN
+    provideTrueCopyOnRequest IS A BOOLEAN
+    checkFormAgainstExhibit IS A BOOLEAN
+
+GIVEN assignedToServices IS A BOOLEAN
+      otherSupplierPersonnelCanObtainProtectedInformation IS A BOOLEAN
+      copyRequested IS A BOOLEAN
+GIVETH A PersonnelNDA
+`personnel NDA duties` MEANS PersonnelNDA covered (covered AND copyRequested) covered
+  WHERE
+    covered MEANS assignedToServices OR otherSupplierPersonnelCanObtainProtectedInformation
+
+GIVEN performsForOrSupportsCompetitor IS A BOOLEAN
+      assignedUnderCustomerSchedule IS A BOOLEAN
+      whenAssignedToCompetitor IS A DATE
+      scheduleStart IS A DATE
+      scheduleEnd IS A MAYBE DATE
+GIVETH A BOOLEAN
+`competitor assignment prohibited` MEANS
+    performsForOrSupportsCompetitor AND assignedUnderCustomerSchedule AND whenAssignedToCompetitor >= scheduleStart
+        AND (CONSIDER scheduleEnd
+             WHEN NOTHING THEN TRUE
+             WHEN JUST ended THEN whenAssignedToCompetitor <= `add months` ended 6)
+
+DECLARE ReportBasis IS ONE OF TimeAndMaterialsReport, FixedPriceReport, OtherReport
+
+GIVEN basis IS A ReportBasis
+      currentStatusInWriting IS A BOOLEAN
+      problemsActionsAndStatusIncluded IS A BOOLEAN
+      resourcesUsedIncluded IS A BOOLEAN
+      percentCompletionIncluded IS A BOOLEAN
+GIVETH A BOOLEAN
+`monthly report content complies` MEANS currentStatusInWriting AND problemsActionsAndStatusIncluded
+    AND (CONSIDER basis
+         WHEN TimeAndMaterialsReport THEN resourcesUsedIncluded
+         WHEN FixedPriceReport THEN percentCompletionIncluded
+         WHEN OtherReport THEN TRUE)
+
+GIVEN reportMonthEnd IS A DATE
+      firstCompleteReportOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A DutyStatus
+`monthly status report duty` MEANS `dated duty status` (JUST reportMonthEnd) firstCompleteReportOn asOf
+
+GIVEN customerRequestedReview IS A BOOLEAN
+GIVETH A BOOLEAN
+`no-charge status meeting required` MEANS customerRequestedReview
+
+§ `Sections 3.2 and 3.3 ownership and license`
+
+DECLARE ProjectIP HAS
+    customerExclusiveRightsFromCreation IS A BOOLEAN
+    workMadeForHireTreatment IS A BOOLEAN
+    supplierFallbackAssignmentApplies IS A BOOLEAN
+    supplierAndPersonnelMustAssistAndExecuteDocuments IS A BOOLEAN
+    supplierMustObtainNecessaryPersonnelAgreements IS A BOOLEAN
+
+GIVEN projectWorkOrMaterials IS A BOOLEAN
+      titleNotOriginallyVestedInCustomer IS A BOOLEAN
+GIVETH A ProjectIP
+`project work rights` MEANS
+    ProjectIP projectWorkOrMaterials projectWorkOrMaterials (projectWorkOrMaterials AND titleNotOriginallyVestedInCustomer)
+        projectWorkOrMaterials projectWorkOrMaterials
+
+GIVEN requestedByCustomer IS A BOOLEAN
+      terminationCancellationOrExpiry IS A BOOLEAN
+GIVETH A BOOLEAN
+`immediate turnover of project and held Customer materials with copies required` MEANS
+    requestedByCustomer OR terminationCancellationOrExpiry
+
+DECLARE LicenseRecipient IS ONE OF CustomerOrAffiliate, TheirContractedServiceProvider, OtherRecipient
+
+GIVEN incorporatedCombinedOrRequired IS A BOOLEAN
+      recipient IS A LicenseRecipient
+      contractorUseSolelyToServeCustomerOrAffiliate IS A BOOLEAN
+GIVETH A BOOLEAN
+`pre-existing IP license use permitted` MEANS
+    incorporatedCombinedOrRequired
+        AND (recipient = CustomerOrAffiliate OR (recipient = TheirContractedServiceProvider AND contractorUseSolelyToServeCustomerOrAffiliate))
+
+`pre-existing IP granted rights` MEANS
+    LIST "use", "execute", "copy", "perform", "distribute copies", "maintain", "modify", "enhance", "create derivative works"
+
+`pre-existing IP license characteristics` MEANS
+    LIST "non-exclusive", "fully paid up at no additional charge", "perpetual", "irrevocable", "assignable under Article 11", "worldwide"
+
+§ `Article 5 warranties and covenants`
+
+GIVEN scheduleExecuted IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier assurances given anew` MEANS scheduleExecuted
+
+DECLARE ServiceAssuranceEvidence HAS
+    diligentCompetentAndAdequatelyStaffed IS A BOOLEAN
+    scheduleRequirementsAndTimeframesMet IS A BOOLEAN
+    necessaryApprovalsLicensesAndPermits IS A BOOLEAN
+    legalComplianceAndCustomerComplianceEnabled IS A BOOLEAN
+    noThirdPartyRightsViolation IS A BOOLEAN
+    noCodeLicenseImpairingCustomerRights IS A BOOLEAN
+    integrationIntended IS A BOOLEAN
+    interoperable IS A BOOLEAN
+    additionalSoftwareOrLicenseRequired IS A BOOLEAN
+    dependenciesDisclosedInSchedule IS A BOOLEAN
+    notifiedApplicableSiteSecurityComplianceRulesFollowed IS A BOOLEAN
+    applicableInducementLawsAndNotifiedPoliciesFollowed IS A BOOLEAN
+
+GIVEN evidence IS A ServiceAssuranceEvidence
+GIVETH A BOOLEAN
+`service assurances met` MEANS
+    evidence's diligentCompetentAndAdequatelyStaffed
+        AND evidence's scheduleRequirementsAndTimeframesMet
+        AND evidence's necessaryApprovalsLicensesAndPermits
+        AND evidence's legalComplianceAndCustomerComplianceEnabled
+        AND evidence's noThirdPartyRightsViolation
+        AND evidence's noCodeLicenseImpairingCustomerRights
+        AND ((NOT evidence's integrationIntended) OR evidence's interoperable)
+        AND ((NOT evidence's additionalSoftwareOrLicenseRequired) OR evidence's dependenciesDisclosedInSchedule)
+        AND evidence's notifiedApplicableSiteSecurityComplianceRulesFollowed
+        AND evidence's applicableInducementLawsAndNotifiedPoliciesFollowed
+
+GIVEN acceptedOn IS A MAYBE DATE
+      measuredOn IS A DATE
+GIVETH A BOOLEAN
+`conformity warranty in force` MEANS
+    CONSIDER acceptedOn
+    WHEN NOTHING THEN FALSE
+    WHEN JUST accepted THEN measuredOn >= accepted AND measuredOn <= accepted + 180
+
+GIVEN acceptedOn IS A MAYBE DATE
+      defectOn IS A DATE
+      preventsRequiredConformance IS A BOOLEAN
+GIVETH A BOOLEAN
+`no-cost warranty correction required` MEANS
+    preventsRequiredConformance AND `conformity warranty in force` acceptedOn defectOn
+
+DECLARE PersonnelResponsibilities HAS
+    supplierMustCoverTaxesBenefitsAndInsurance IS A BOOLEAN
+    supplierMustVerifyAndSecureWorkEligibility IS A BOOLEAN
+    supplierResponsibleForSubcontractorsAndServices IS A BOOLEAN
+    supplierIsSoleServicesContact IS A BOOLEAN
+    customerPersonnelAgencyEmploymentPayOrBenefits IS A BOOLEAN
+
+`independent contractor allocation` MEANS PersonnelResponsibilities TRUE TRUE TRUE TRUE FALSE
+
+GIVEN destructiveElementsPresent IS A BOOLEAN
+      priorTestingWithCurrentReputableCommercialAntivirus IS A BOOLEAN
+GIVETH A BOOLEAN
+`materials delivery satisfies destructive-elements covenant` MEANS
+    (NOT destructiveElementsPresent) AND priorTestingWithCurrentReputableCommercialAntivirus
+
+GIVEN suppliedDestructiveElements IS A BOOLEAN
+GIVETH A BOOLEAN
+`immediate reasonable efforts to eliminate and reverse effects required` MEANS suppliedDestructiveElements
+
+`electronic repossession permitted` MEANS FALSE
+
+DECLARE TSRDestination IS ONE OF GroupD1, GroupE2, OtherDestinationGroup
+
+DECLARE ExportDuties HAS
+    exportingOrImportingPartyMustComplyAndObtainAuthorizations IS A BOOLEAN
+    supplierAdvanceWrittenNoticeRequired IS A BOOLEAN
+    specifiedTSRExportProhibited IS A BOOLEAN
+    promptWrittenEncryptionDisclosureRequired IS A BOOLEAN
+
+GIVEN exportingReexportingOrImporting IS A BOOLEAN
+      controlledTechnicalDataUnderNamedRegimes IS A BOOLEAN
+      supplierExportsOrReexportsCoveredItem IS A BOOLEAN
+      regulatedUnderTSR IS A BOOLEAN
+      destinationGroup IS A TSRDestination
+      supplierTechnologyContainsOrConcernsEncryption IS A BOOLEAN
+GIVETH AN ExportDuties
+`contractual export duties` MEANS
+    ExportDuties exportingReexportingOrImporting controlledTechnicalDataUnderNamedRegimes
+        prohibitedTSRExport supplierTechnologyContainsOrConcernsEncryption
+  WHERE
+    prohibitedTSRExport MEANS supplierExportsOrReexportsCoveredItem AND regulatedUnderTSR
+        AND (destinationGroup = GroupD1 OR destinationGroup = GroupE2)
+
+GIVEN expressWarrantyInMasterOrSchedule IS A BOOLEAN
+GIVETH A BOOLEAN
+`warranty given by contract` MEANS expressWarrantyInMasterOrSchedule
+
+GIVEN anyOtherExportRestriction IS A BOOLEAN
+GIVETH A BOOLEAN
+`Deliverable exportability representation satisfied` MEANS
+    NOT anyOtherExportRestriction

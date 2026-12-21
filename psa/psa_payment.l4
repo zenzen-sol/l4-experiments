@@ -1,0 +1,220 @@
+IMPORT psa_core
+IMPORT prelude
+IMPORT daydate
+
+§ `Sections 4.1 and 4.2, Section 6.4, and Article 12`
+
+DECLARE AcceptanceEvidence HAS
+    criteriaSpecified IS A BOOLEAN
+    materiallyMeetsDescriptionAndCriteria IS A BOOLEAN
+    meetsReasonableExpectations IS A BOOLEAN
+    reasonableDeterminationOn IS A MAYBE DATE
+    writtenAcceptanceOn IS A MAYBE DATE
+
+DECLARE AcceptanceTrigger IS ONE OF
+    ReasonableDetermination
+    WrittenConfirmation
+
+-- Article 15 Acceptance and Acceptance Criteria, and §3.1(d).
+GIVEN evidence IS AN AcceptanceEvidence
+      trigger IS AN AcceptanceTrigger
+GIVETH A MAYBE DATE
+`invoice acceptance date` MEANS
+    IF (IF evidence's criteriaSpecified
+        THEN evidence's materiallyMeetsDescriptionAndCriteria
+        ELSE evidence's meetsReasonableExpectations)
+    THEN IF trigger = ReasonableDetermination
+         THEN evidence's reasonableDeterminationOn
+         ELSE evidence's writtenAcceptanceOn
+    ELSE NOTHING
+
+DECLARE ChargeBasis IS ONE OF
+    DeliverableCharge HAS accepted IS A MAYBE DATE
+    OtherMonthlyCharge HAS serviceMonthEnd IS A DATE
+
+GIVEN basis IS A ChargeBasis
+      invoiceDate IS A DATE
+GIVETH A BOOLEAN
+`invoice timing permitted` MEANS
+    CONSIDER basis
+    WHEN DeliverableCharge accepted THEN `has happened by` accepted invoiceDate
+    WHEN OtherMonthlyCharge monthEnd THEN invoiceDate > monthEnd
+
+DECLARE PaymentCredit HAS
+    creditedOn IS A DATE
+    towardUndisputedAmount IS A NUMBER
+
+DECLARE PostCureReading IS ONE OF
+    UseMasterDefault
+    RightAccruedAtExpiry
+    BalanceRequiredAtExercise
+
+-- §6.4 tests whether cure occurred within the notice period.
+-- §§6.2(a), 14.4 and 14.5 support treating expiry as the point when the right accrues.
+GIVETH A PostCureReading
+`default post-cure reading` MEANS RightAccruedAtExpiry
+
+DECLARE InvoiceFacts HAS
+    terms IS A TermsSource
+    caseAsOf IS A DATE
+    basis IS A ChargeBasis
+    issuedOn IS A DATE
+    receivedOn IS A MAYBE DATE
+    otherwiseValid IS A BOOLEAN
+    grossAmount IS A NUMBER
+    goodFaithDisputedAmount IS A NUMBER
+    credits IS A LIST OF PaymentCredit
+    nonpaymentNotice IS A MAYBE FormalNotice
+    noticeIdentifiesThisDefault IS A BOOLEAN
+    servicesAffected IS A BOOLEAN
+    postCureReading IS A PostCureReading
+
+DECLARE PaymentAssessment HAS
+    paymentStatus IS A DutyStatus
+    undisputedAmount IS A NUMBER
+    dueOn IS A MAYBE DATE
+    outstandingAsOf IS A NUMBER
+    qualifyingNoticeOn IS A MAYBE DATE
+    cureEndsOn IS A MAYBE DATE
+    cureStatus IS A DutyStatus
+    supplierMayTerminateAffectedServices IS A BOOLEAN
+
+`invoice payment days` MEANS 60
+`nonpayment cure days` MEANS 30
+
+GIVEN invoice IS AN InvoiceFacts
+      through IS A DATE
+GIVETH A NUMBER
+`undisputed amount outstanding` MEANS
+    `positive balance` (invoice's grossAmount - invoice's goodFaithDisputedAmount - creditsThrough)
+  WHERE
+    creditsThrough MEANS sum (map amountOf creditsByDate)
+    amountOf credit MEANS credit's towardUndisputedAmount
+    creditsByDate MEANS filter (GIVEN credit YIELD credit's creditedOn <= through) invoice's credits
+
+GIVEN invoice IS AN InvoiceFacts
+      deadline IS A DATE
+GIVETH A DutyStatus
+`invoice balance status at deadline` MEANS
+    BRANCH
+        IF `undisputed amount outstanding` invoice (IF asOf < deadline THEN asOf ELSE deadline) = 0 THEN PerformedOnTime
+        IF asOf <= deadline THEN Pending
+        IF `undisputed amount outstanding` invoice asOf = 0 THEN PerformedLate
+        OTHERWISE Missed
+  WHERE
+    asOf MEANS invoice's caseAsOf
+
+GIVEN invoice IS AN InvoiceFacts
+      due IS A DATE
+GIVETH A MAYBE DATE
+`qualifying nonpayment notice date` MEANS
+    CONSIDER invoice's nonpaymentNotice
+    WHEN NOTHING THEN NOTHING
+    WHEN JUST notice THEN
+        IF notice's fromParty = Supplier
+            AND notice's relatesToSchedule
+            AND invoice's noticeIdentifiesThisDefault
+        THEN
+            CONSIDER `formal notice effective date` notice
+            WHEN NOTHING THEN NOTHING
+            WHEN JUST receipt THEN
+                IF receipt > due AND receipt <= invoice's caseAsOf
+                    AND `undisputed amount outstanding` invoice receipt > 0
+                THEN JUST receipt
+                ELSE NOTHING
+        ELSE NOTHING
+
+GIVEN invoice IS AN InvoiceFacts
+GIVETH A PaymentAssessment
+`assess invoice and nonpayment cure` MEANS
+    IF invalidInputs
+    THEN PaymentAssessment ReviewRequired 0 NOTHING 0 NOTHING NOTHING ReviewRequired FALSE
+    ELSE
+        CONSIDER invoice's receivedOn
+        WHEN NOTHING THEN awaitingReceipt
+        WHEN JUST receipt THEN
+            BRANCH
+                IF receipt < invoice's issuedOn THEN
+                    PaymentAssessment ReviewRequired amount NOTHING balance NOTHING NOTHING ReviewRequired FALSE
+                IF receipt > asOf THEN awaitingReceipt
+                IF (NOT invoice's otherwiseValid) OR (NOT (`invoice timing permitted` invoice's basis invoice's issuedOn)) OR amount = 0 THEN
+                    PaymentAssessment NotApplicable amount NOTHING balance NOTHING NOTHING NotApplicable FALSE
+                OTHERWISE `assess payable invoice` invoice receipt
+  WHERE
+    asOf MEANS invoice's caseAsOf
+    amount MEANS invoice's grossAmount - invoice's goodFaithDisputedAmount
+    balance MEANS `undisputed amount outstanding` invoice asOf
+    awaitingReceipt MEANS PaymentAssessment AwaitingTrigger amount NOTHING balance NOTHING NOTHING AwaitingTrigger FALSE
+    invalidInputs MEANS NOT (invoice's terms = MasterTerms)
+        OR invoice's goodFaithDisputedAmount < 0
+        OR invoice's grossAmount < invoice's goodFaithDisputedAmount
+        OR any (GIVEN credit YIELD credit's towardUndisputedAmount < 0) invoice's credits
+
+GIVEN invoice IS AN InvoiceFacts
+      receipt IS A DATE
+GIVETH A PaymentAssessment
+`assess payable invoice` MEANS
+    PaymentAssessment payment amount (JUST due) balance noticeDate cureEnd cure canTerminate
+  WHERE
+    due MEANS receipt + `invoice payment days`
+    amount MEANS invoice's grossAmount - invoice's goodFaithDisputedAmount
+    balance MEANS `undisputed amount outstanding` invoice invoice's caseAsOf
+    payment MEANS `invoice balance status at deadline` invoice due
+    noticeDate MEANS `qualifying nonpayment notice date` invoice due
+    cureEnd MEANS `days after known date` noticeDate `nonpayment cure days`
+    cure MEANS
+        CONSIDER cureEnd
+        WHEN NOTHING THEN IF payment = PerformedOnTime THEN NotApplicable ELSE AwaitingTrigger
+        WHEN JUST cureDue THEN `invoice balance status at deadline` invoice cureDue
+    postCureReadingInEffect MEANS
+        IF invoice's postCureReading = UseMasterDefault
+        THEN `default post-cure reading`
+        ELSE invoice's postCureReading
+    canTerminate MEANS invoice's servicesAffected
+        AND (cure = Missed OR (cure = PerformedLate AND postCureReadingInEffect = RightAccruedAtExpiry))
+
+-- Native event form of §4.2. Use with one qualifying invoice and emit this
+-- action on the date the full undisputed amount has been credited.
+DECLARE InvoiceAction IS ONE OF UndisputedBalancePaid, AdvanceInvoiceClock
+
+GIVETH A DEONTIC Party InvoiceAction
+`undisputed invoice payment duty` MEANS
+    PARTY Customer
+    MUST UndisputedBalancePaid
+    WITHIN `invoice payment days`
+    HENCE FULFILLED
+    LEST BREACH BY Customer BECAUSE "Section 4.2: undisputed balance remained unpaid after the invoice deadline"
+
+§ `Article 4 recurring invoicing duties`
+
+GIVEN acceptedOn IS A MAYBE DATE
+      issuedOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A DutyStatus
+`Supplier duty to invoice accepted Deliverable` MEANS
+    BRANCH
+        IF NOT (`has happened by` acceptedOn asOf) THEN AwaitingTrigger
+        IF NOT (`has happened by` issuedOn asOf) THEN Pending
+        IF NOT (`has happened by` acceptedOn (fromMaybe asOf issuedOn)) THEN Pending
+        OTHERWISE PerformedOnTime
+
+-- §4.1(b) specifies a monthly cadence in arrears. The invoice cycle's
+-- close is supplied by the user rather than inferred from the master.
+GIVEN servicePeriodClosedOn IS A DATE
+      followingBillingCycleClosedOn IS A MAYBE DATE
+      firstQualifyingInvoiceOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A DutyStatus
+`Supplier monthly arrears invoicing duty` MEANS
+    BRANCH
+        IF asOf <= servicePeriodClosedOn THEN AwaitingTrigger
+        IF isNothing followingBillingCycleClosedOn THEN
+            IF `has happened by` arrearsInvoice asOf THEN PerformedOnTime ELSE ReviewRequired
+        OTHERWISE `dated duty status` followingBillingCycleClosedOn arrearsInvoice asOf
+  WHERE
+    arrearsInvoice MEANS
+        CONSIDER firstQualifyingInvoiceOn
+        WHEN NOTHING THEN NOTHING
+        WHEN JUST issued THEN IF issued > servicePeriodClosedOn THEN JUST issued ELSE NOTHING
+
+`good-faith payment dispute by itself suspends other performance` MEANS FALSE

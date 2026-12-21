@@ -1,0 +1,306 @@
+IMPORT psa_core
+IMPORT daydate
+IMPORT prelude
+
+§ `Article 3 delivery and acceptance`
+
+DECLARE DeliveryFacts HAS
+    deliveryDue IS A MAYBE DATE
+    deliveredOn IS A MAYBE DATE
+    lateDeliveryElection IS A MAYBE FormalNotice
+    electionCoversDeliverable IS A BOOLEAN
+    paidForDeliverable IS A NUMBER
+    refundedOn IS A MAYBE DATE
+    reviewDate IS A DATE
+
+DECLARE DeliveryAssessment HAS
+    deliveryStatus IS A DutyStatus
+    customerMayElectTermination IS A BOOLEAN
+    refundAmount IS A NUMBER
+    refundDueOn IS A MAYBE DATE
+    refundStatus IS A DutyStatus
+
+-- §§3.1 and 3.1(a). An election is an exercise of a right, distinct from late delivery.
+GIVEN facts IS A DeliveryFacts
+GIVETH A DeliveryAssessment
+`assess scheduled delivery` MEANS
+    DeliveryAssessment delivered mayElect (IF isJust election THEN facts's paidForDeliverable ELSE 0)
+        refundDue (IF isJust election THEN `dated duty status` refundDue facts's refundedOn asOf ELSE NotApplicable)
+  WHERE
+    asOf MEANS facts's reviewDate
+    delivered MEANS `dated duty status` facts's deliveryDue facts's deliveredOn asOf
+    mayElect MEANS delivered = Missed OR delivered = PerformedLate
+    election MEANS
+        CONSIDER `verified notice from` Customer facts's lateDeliveryElection asOf
+        WHEN NOTHING THEN NOTHING
+        WHEN JUST date THEN
+            CONSIDER facts's deliveryDue
+            WHEN NOTHING THEN NOTHING
+            WHEN JUST due THEN
+                IF mayElect AND facts's electionCoversDeliverable AND date > due THEN JUST date ELSE NOTHING
+    refundDue MEANS `days after known date` election 30
+
+DECLARE RejectionAssessment HAS
+    supplierMustPromptlyCorrectAtNoCharge IS A BOOLEAN
+    initialCorrectionDeadline IS A MAYBE DATE
+    customerMayTerminateAndClaimPromptRefund IS A BOOLEAN
+    customerMayExtendWithoutWaiver IS A BOOLEAN
+
+-- §§3.1(b)-(c). "still" is assessed at expiration of the window. A granted
+-- extension does not waive an already accrued termination right.
+GIVEN rejectionReceived IS A MAYBE DATE
+      reasonsSufficient IS A BOOLEAN
+      materiallyConformedOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A RejectionAssessment
+`assess rejection and correction` MEANS
+    RejectionAssessment correctionRequired deadline mayElect mayElect
+  WHERE
+    validRejection MEANS reasonsSufficient AND `has happened by` rejectionReceived asOf
+    deadline MEANS IF validRejection THEN `days after known date` rejectionReceived 30 ELSE NOTHING
+    correctionRequired MEANS validRejection AND NOT (`has happened by` materiallyConformedOn asOf)
+    correction MEANS `dated duty status` deadline materiallyConformedOn asOf
+    mayElect MEANS correction = Missed OR correction = PerformedLate
+
+GIVEN nonconforming IS A BOOLEAN
+      detailedNoticeGiven IS A BOOLEAN
+GIVETH A DutyStatus
+`customer duty to give detailed rejection reasons` MEANS
+    `assess qualitative duty` nonconforming detailedNoticeGiven
+
+GIVEN accepted IS A BOOLEAN
+      writtenConfirmationGiven IS A BOOLEAN
+GIVETH A DutyStatus
+`customer duty to confirm acceptance in writing` MEANS
+    `assess qualitative duty` accepted writtenConfirmationGiven
+
+GIVEN rejectionTerminationElected IS A BOOLEAN
+      feesForTerminatedPortion IS A NUMBER
+      additionalFeesForUnusableDeliverables IS A NUMBER
+GIVETH A NUMBER
+`rejection refund` MEANS
+    IF rejectionTerminationElected THEN feesForTerminatedPortion + additionalFeesForUnusableDeliverables ELSE 0
+
+§ `Article 4 billing and audit`
+
+GIVEN agreedFixedFees IS A NUMBER
+      units IS A NUMBER
+      scheduleRatePerUnit IS A NUMBER
+      eligibleExpenses IS A NUMBER
+      chargeableTaxes IS A NUMBER
+GIVETH A NUMBER
+`invoice line total at Schedule prices` MEANS
+    agreedFixedFees + units * scheduleRatePerUnit + eligibleExpenses + chargeableTaxes
+
+DECLARE TaxKind IS ONE OF
+    ApplicableTransactionTax
+    CorporateBusinessOrFranchiseTax
+    SupplierIncomeOrGrossReceiptsTax
+    WithholdingTax
+    PersonnelRelatedTax
+    OtherNonchargeableTax
+
+GIVEN tax IS A TaxKind
+      amount IS A NUMBER
+GIVETH A NUMBER
+`tax chargeable on invoice` MEANS IF tax = ApplicableTransactionTax THEN amount ELSE 0
+
+DECLARE TaxDuties HAS
+    eachPartyMustCooperateToMinimizeTax IS A BOOLEAN
+    supplierMustUseReasonableEffortsToRecoverAtOwnExpense IS A BOOLEAN
+    supplierMustProvideAcceptableTaxPaymentEvidence IS A BOOLEAN
+
+GIVEN recoverableTax IS A BOOLEAN
+      supplierPaidCoveredTax IS A BOOLEAN
+GIVETH A TaxDuties
+`tax administration duties` MEANS TaxDuties TRUE recoverableTax supplierPaidCoveredTax
+
+GIVEN timeAndMaterials IS A BOOLEAN
+      hoursAndIndividualSheetsSubmitted IS A BOOLEAN
+GIVETH A DutyStatus
+`time report duty` MEANS `assess qualitative duty` timeAndMaterials hoursAndIndividualSheetsSubmitted
+
+GIVEN hourOfDay IS A NUMBER
+      workOn IS A DATE
+      isApplicableHoliday IS A BOOLEAN
+      standardRate IS A NUMBER
+      authorizedRate IS A MAYBE NUMBER
+GIVETH A NUMBER
+`billable time and materials rate` MEANS
+    IF hourOfDay > 8 OR `is weekend` workOn OR isApplicableHoliday
+    THEN fromMaybe standardRate authorizedRate
+    ELSE standardRate
+
+GIVEN billedHoursForPersonWeek IS A NUMBER
+      authorizedInAdvanceInWriting IS A BOOLEAN
+GIVETH A BOOLEAN
+`weekly hours billable` MEANS billedHoursForPersonWeek <= 40 OR authorizedInAdvanceInWriting
+
+GIVEN cost IS A NUMBER
+      preapprovedInWritingForThisExpense IS A BOOLEAN
+GIVETH A NUMBER
+`expense reimbursable` MEANS IF preapprovedInWritingForThisExpense THEN cost ELSE 0
+
+GIVEN scheduleInTerm IS A BOOLEAN
+      finalPayment IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A BOOLEAN
+`accounting records and audit access required` MEANS
+    scheduleInTerm OR
+        (CONSIDER finalPayment
+         WHEN NOTHING THEN TRUE
+         WHEN JUST day THEN asOf <= `add years` day 3)
+
+GIVEN triggered IS A BOOLEAN
+      recordsCompleteAccurateConsistentGAAP IS A BOOLEAN
+      accessRequestedByCustomerOrDesignee IS A BOOLEAN
+      accessGiven IS A BOOLEAN
+GIVETH A DutyStatus
+`accounting records and access compliance` MEANS
+    `assess qualitative duty` triggered
+        (recordsCompleteAccurateConsistentGAAP AND ((NOT accessRequestedByCustomerOrDesignee) OR accessGiven))
+
+DECLARE AuditAssessment HAS
+    remittanceAmount IS A NUMBER
+    remittanceDueOn IS A MAYBE DATE
+    remittanceStatus IS A DutyStatus
+    auditCostThresholdMet IS A BOOLEAN
+    auditCostsOwed IS A NUMBER
+    auditCostsDueOn IS A MAYBE DATE
+    auditCostsStatus IS A DutyStatus
+
+GIVEN overpaid IS A NUMBER
+      overpaidExcludingTaxesAndExpenses IS A NUMBER
+      chargesPayableInAuditPeriod IS A NUMBER
+      reasonableAuditAndCorrectionCosts IS A NUMBER
+      remittanceInvoiceReceived IS A MAYBE DATE
+      auditCostsInvoiceReceived IS A MAYBE DATE
+      remittedInFullOn IS A MAYBE DATE
+      auditCostsPaidInFullOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH AN AuditAssessment
+`assess audit overpayment and costs` MEANS
+    AuditAssessment remitAmount remitDue remitStatus eligible costAmount costDue costStatus
+  WHERE
+    remitAmount MEANS `positive balance` overpaid
+    eligible MEANS chargesPayableInAuditPeriod > 0 AND overpaidExcludingTaxesAndExpenses * 10 >= chargesPayableInAuditPeriod
+    costAmount MEANS IF eligible THEN reasonableAuditAndCorrectionCosts ELSE 0
+    remitDue MEANS IF remitAmount > 0 AND `has happened by` remittanceInvoiceReceived asOf THEN `days after known date` remittanceInvoiceReceived 30 ELSE NOTHING
+    costDue MEANS IF costAmount > 0 AND `has happened by` auditCostsInvoiceReceived asOf THEN `days after known date` auditCostsInvoiceReceived 30 ELSE NOTHING
+    remitStatus MEANS IF remitAmount > 0 THEN `dated duty status` remitDue remittedInFullOn asOf ELSE NotApplicable
+    costStatus MEANS IF costAmount > 0 THEN `dated duty status` costDue auditCostsPaidInFullOn asOf ELSE NotApplicable
+
+§ `Article 6 term, Customer termination and closeout`
+
+GIVEN effectiveOn IS A DATE
+      masterTerminatedOn IS A MAYBE DATE
+      allSchedulesEndedOn IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A BOOLEAN
+`master in force` MEANS
+    asOf >= effectiveOn
+        AND NOT (`has happened by` masterTerminatedOn asOf)
+        AND NOT (`has happened by` allSchedulesEndedOn asOf)
+
+GIVEN scheduledEndOn IS A MAYBE DATE
+      masterTerminatedOn IS A MAYBE DATE
+GIVETH A MAYBE DATE
+`end date of incorporated Schedule` MEANS
+    CONSIDER masterTerminatedOn
+    WHEN NOTHING THEN scheduledEndOn
+    WHEN JUST masterEnd THEN
+        CONSIDER scheduledEndOn
+        WHEN NOTHING THEN JUST masterEnd
+        WHEN JUST scheduleEnd THEN JUST (`the earlier of` masterEnd scheduleEnd)
+
+DECLARE BreachTermination HAS
+    supplierCureDueOn IS A MAYBE DATE
+    cureStatusOnReviewDate IS A DutyStatus
+    customerMayGiveTerminationNotice IS A BOOLEAN
+    terminationNoticeEffective IS A BOOLEAN
+
+GIVEN materialUnexcusedBreach IS A BOOLEAN
+      breachNotice IS A MAYBE FormalNotice
+      breachIdentifiedInNotice IS A BOOLEAN
+      curedOn IS A MAYBE DATE
+      terminationNotice IS A MAYBE FormalNotice
+      asOf IS A DATE
+GIVETH A BreachTermination
+`assess Customer termination for breach` MEANS
+    BreachTermination deadline status rightAvailable effective
+  WHERE
+    initial MEANS
+        IF materialUnexcusedBreach AND breachIdentifiedInNotice
+        THEN `verified notice from` Customer breachNotice asOf ELSE NOTHING
+    deadline MEANS `days after known date` initial 30
+    status MEANS IF materialUnexcusedBreach THEN `dated duty status` deadline curedOn asOf ELSE NotApplicable
+    rightAvailable MEANS status = Missed OR status = PerformedLate
+    effective MEANS
+        CONSIDER deadline
+        WHEN NOTHING THEN FALSE
+        WHEN JUST cureDue THEN
+            CONSIDER `verified notice from` Customer terminationNotice asOf
+            WHEN NOTHING THEN FALSE
+            WHEN JUST exercise THEN rightAvailable AND exercise > cureDue
+
+GIVEN notice IS A MAYBE FormalNotice
+      specifiedTerminationDate IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A MAYBE DATE
+`Customer convenience termination date` MEANS
+    CONSIDER `verified notice from` Customer notice asOf
+    WHEN NOTHING THEN NOTHING
+    WHEN JUST noticeDate THEN
+        CONSIDER specifiedTerminationDate
+        WHEN NOTHING THEN NOTHING
+        WHEN JUST proposed THEN IF proposed >= noticeDate + 30 THEN JUST proposed ELSE NOTHING
+
+GIVEN extentCausedByCustomerFailure IS A BOOLEAN
+      reasonableNoticeGiven IS A BOOLEAN
+      commerciallyReasonableEffortsContinued IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier nonperformance excused to that extent` MEANS
+    extentCausedByCustomerFailure AND reasonableNoticeGiven AND commerciallyReasonableEffortsContinued
+
+DECLARE TerminationAmounts HAS
+    customerOwesForPerformedServices IS A NUMBER
+    supplierOwesUnearnedPrepaymentRefund IS A NUMBER
+    otherTerminationChargesOwed IS A NUMBER
+
+GIVEN earnedThroughTerminationAtAgreedRates IS A NUMBER
+      alreadyPaidForEarnedServices IS A NUMBER
+      unearnedPrepaidFees IS A NUMBER
+GIVETH A TerminationAmounts
+`termination settlement components` MEANS
+    TerminationAmounts (`positive balance` (earnedThroughTerminationAtAgreedRates - alreadyPaidForEarnedServices)) unearnedPrepaidFees 0
+
+GIVEN servicesCeased IS A BOOLEAN
+      servicesIncomplete IS A BOOLEAN
+      deliverablesAwaitAcceptance IS A BOOLEAN
+GIVETH A BOOLEAN
+`orderly wind-down required` MEANS servicesCeased AND (servicesIncomplete OR deliverablesAwaitAcceptance)
+
+GIVEN windDownRequired IS A BOOLEAN
+      reasonablyRequested IS A BOOLEAN
+GIVETH A BOOLEAN
+`additional wind-down cooperation required` MEANS windDownRequired AND reasonablyRequested
+
+GIVEN windDownRequired IS A BOOLEAN
+      termReasonablyApplies IS A BOOLEAN
+GIVETH A BOOLEAN
+`Schedule term governs wind-down` MEANS windDownRequired AND termReasonablyApplies
+
+GIVEN requestedByCustomer IS A BOOLEAN
+      actualHours IS A NUMBER
+      terminationRate IS A MAYBE NUMBER
+      prevailingRate IS A NUMBER
+      separatelyAgreedAmount IS A MAYBE NUMBER
+GIVETH A NUMBER
+`requested wind-down compensation` MEANS
+    IF requestedByCustomer
+    THEN fromMaybe (actualHours * fromMaybe prevailingRate terminationRate) separatelyAgreedAmount
+    ELSE 0
+
+GIVEN supplierUSBankruptcyProceedingCommenced IS A BOOLEAN
+GIVETH A BOOLEAN
+`Customer contract rights retained in Supplier bankruptcy` MEANS supplierUSBankruptcyProceedingCommenced

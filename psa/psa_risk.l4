@@ -1,0 +1,210 @@
+IMPORT psa_core
+IMPORT daydate
+IMPORT prelude
+
+§ `Article 8 and Article 15 claims`
+
+DECLARE IndemnityFacts HAS
+    thirdPartyAssertedCommencedOrThreatenedDemandOrProceeding IS A BOOLEAN
+    coveredCustomerIndemnitee IS A BOOLEAN
+    ipAllegationFromSupplierFurnishingOrCustomerUse IS A BOOLEAN
+    supplierLegalNoncomplianceClaim IS A BOOLEAN
+    qualifyingInjuryDeathOrPropertyDamageAllegedlySupplierFault IS A BOOLEAN
+    supplierPersonnelSubcontractorOrContractorClaim IS A BOOLEAN
+    actualMaterialDefensePrejudiceProvedFromNoticeFailure IS A BOOLEAN
+
+DECLARE IndemnityAssessment HAS
+    claimWithinIndemnity IS A BOOLEAN
+    customerMustGivePromptWrittenNoticeIfSeekingIndemnity IS A BOOLEAN
+    supplierIndemnityDefenseAndHoldHarmlessAtOwnCost IS A BOOLEAN
+    reliefLimitedToProvedPrejudiceExtent IS A BOOLEAN
+
+GIVEN facts IS AN IndemnityFacts
+      indemnitySought IS A BOOLEAN
+GIVETH AN IndemnityAssessment
+`indemnity and prejudice` MEANS
+    IndemnityAssessment covered (indemnitySought AND facts's thirdPartyAssertedCommencedOrThreatenedDemandOrProceeding)
+        covered (covered AND facts's actualMaterialDefensePrejudiceProvedFromNoticeFailure)
+  WHERE
+    covered MEANS facts's thirdPartyAssertedCommencedOrThreatenedDemandOrProceeding AND facts's coveredCustomerIndemnitee
+        AND (facts's ipAllegationFromSupplierFurnishingOrCustomerUse OR facts's supplierLegalNoncomplianceClaim
+            OR facts's qualifyingInjuryDeathOrPropertyDamageAllegedlySupplierFault OR facts's supplierPersonnelSubcontractorOrContractorClaim)
+
+DECLARE DefenseAssessment HAS
+    responseDueOn IS A MAYBE DATE
+    responseStatus IS A DutyStatus
+    cutoffPrecedesNotice IS A BOOLEAN
+    supplierControlsDefenseAndNegotiations IS A BOOLEAN
+    indemniteesMayParticipate IS A BOOLEAN
+    indemniteesMayDefendOrSettleAtSupplierCost IS A BOOLEAN
+    supplierMustReimbursePromptlyOnDemand IS A BOOLEAN
+
+GIVEN claimNotice IS A MAYBE FormalNotice
+      formalResponseDue IS A MAYBE DATE
+      electionReply IS A MAYBE FormalNotice
+      acknowledgesAndElects IS A BOOLEAN
+      reimbursementDemandMade IS A BOOLEAN
+      asOf IS A DATE
+GIVETH A DefenseAssessment
+`assess defense election` MEANS DefenseAssessment deadline status reversed supplierControls supplierControls fallback (fallback AND reimbursementDemandMade)
+  WHERE
+    receipt MEANS `verified notice from` Customer claimNotice asOf
+    response MEANS `verified notice from` Supplier electionReply asOf
+    deadline MEANS
+        CONSIDER receipt
+        WHEN NOTHING THEN NOTHING
+        WHEN JUST day THEN
+            CONSIDER formalResponseDue
+            WHEN NOTHING THEN JUST (day + 30)
+            WHEN JUST due THEN JUST (`the earlier of` (day + 30) (due - 10))
+    reversed MEANS
+        CONSIDER receipt
+        WHEN NOTHING THEN FALSE
+        WHEN JUST received THEN
+            CONSIDER deadline
+            WHEN NOTHING THEN FALSE
+            WHEN JUST cutoff THEN cutoff < received
+    qualifyingReply MEANS
+        CONSIDER response
+        WHEN NOTHING THEN NOTHING
+        WHEN JUST replyDate THEN IF `has happened by` receipt replyDate THEN JUST replyDate ELSE NOTHING
+    status MEANS IF reversed THEN ReviewRequired ELSE `dated duty status` deadline qualifyingReply asOf
+    supplierControls MEANS status = PerformedOnTime AND acknowledgesAndElects
+    fallback MEANS status = Missed OR status = PerformedLate OR (status = PerformedOnTime AND (NOT acknowledgesAndElects))
+
+GIVEN imposesObligationLiabilityDeterminationOrAdmission IS A BOOLEAN
+      customerPriorWrittenApproval IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier settlement permitted` MEANS (NOT imposesObligationLiabilityDeterminationOrAdmission) OR customerPriorWrittenApproval
+
+GIVEN ipThreatWarningOrClaimAgainstSupplier IS A BOOLEAN
+GIVETH A BOOLEAN
+`Supplier must give prompt written IP claim warning` MEANS ipThreatWarningOrClaimAgainstSupplier
+
+DECLARE IPRemedy IS ONE OF NoIPRemedyTriggered, ProcureRightToUse, ProvideEquivalentNoninfringingReplacement, ReviewRemedyAvailability, CustomerMaySurrenderForRefund
+
+GIVEN infringementClaimOrSuitOrCounselAnticipatesOne IS A BOOLEAN
+      rightAvailableOnCommerciallyReasonableTerms IS A BOOLEAN
+      replacementAvailableOnCommerciallyReasonableTerms IS A BOOLEAN
+      commerciallyReasonableEffortsCompletedForUnavailableOptions IS A BOOLEAN
+      supplierAdvisedCustomerOfUnavailability IS A BOOLEAN
+      supplierFailedToPerformPromptly IS A BOOLEAN
+GIVETH AN IPRemedy
+`priority of Supplier IP remedies` MEANS
+    BRANCH
+        IF NOT infringementClaimOrSuitOrCounselAnticipatesOne THEN NoIPRemedyTriggered
+        IF supplierFailedToPerformPromptly THEN CustomerMaySurrenderForRefund
+        IF rightAvailableOnCommerciallyReasonableTerms THEN ProcureRightToUse
+        IF NOT commerciallyReasonableEffortsCompletedForUnavailableOptions THEN ReviewRemedyAvailability
+        IF replacementAvailableOnCommerciallyReasonableTerms THEN ProvideEquivalentNoninfringingReplacement
+        IF supplierAdvisedCustomerOfUnavailability THEN CustomerMaySurrenderForRefund
+        OTHERWISE ReviewRemedyAvailability
+
+GIVEN surrenderElectedAndAuthorized IS A BOOLEAN
+      returnedDeliverableAndRelatedServicesPaid IS A NUMBER
+      usedAtLeastTwelveMonths IS A BOOLEAN
+      supplierKnowingOrWillfulInfringement IS A BOOLEAN
+      reasonableAmortization IS A NUMBER
+GIVETH A NUMBER
+`IP surrender refund` MEANS
+    IF surrenderElectedAndAuthorized
+    THEN `positive balance` (returnedDeliverableAndRelatedServicesPaid - deduction)
+    ELSE 0
+  WHERE
+    deduction MEANS IF usedAtLeastTwelveMonths AND (NOT supplierKnowingOrWillfulInfringement) THEN reasonableAmortization ELSE 0
+
+§ `Article 9 damages filters`
+
+DECLARE DamageCategory IS ONE OF
+    LostProfitsOrRevenue
+    IndirectSpecialPunitiveExemplaryOrConsequential
+    OtherDamage
+
+DECLARE DamagesFilter IS ONE OF
+    BarredByCategory
+    BarredAsUnforeseeableBreachDamage
+    NoBarInArticleNine
+
+GIVEN category IS A DamageCategory
+      supplierIndemnity IS A BOOLEAN
+      confidentialityOrDataProtectionBreach IS A BOOLEAN
+      grossNegligenceOrWillfulMisconduct IS A BOOLEAN
+      arisesFromAgreementBreach IS A BOOLEAN
+      reasonablyForeseeableAtEntry IS A BOOLEAN
+GIVETH A DamagesFilter
+`Article 9 damages filter` MEANS
+    BRANCH
+        IF categoryBar THEN BarredByCategory
+        IF arisesFromAgreementBreach AND (NOT reasonablyForeseeableAtEntry) THEN BarredAsUnforeseeableBreachDamage
+        OTHERWISE NoBarInArticleNine
+  WHERE
+    categoryBar MEANS (NOT (category = OtherDamage))
+        AND NOT (supplierIndemnity OR confidentialityOrDataProtectionBreach OR grossNegligenceOrWillfulMisconduct)
+
+§ `Article 10 and Exhibit 1 insurance`
+
+DECLARE InsuranceForm IS ONE OF WorkersCompensation, EmployersLiability, ProfessionalLiability, GeneralLiability, AutomobileLiability, UmbrellaLiability, FidelityBond
+
+DECLARE InsuranceLimits HAS
+    perOccurrenceMinimum IS A MAYBE NUMBER
+    aggregateMinimum IS A MAYBE NUMBER
+    statutoryMinimumGoverns IS A BOOLEAN
+
+GIVEN form IS AN InsuranceForm
+GIVETH AN InsuranceLimits
+`Exhibit 1 minimum limits` MEANS
+    CONSIDER form
+    WHEN WorkersCompensation THEN InsuranceLimits NOTHING NOTHING TRUE
+    WHEN EmployersLiability THEN InsuranceLimits (JUST 1000000) NOTHING FALSE
+    WHEN ProfessionalLiability THEN InsuranceLimits (JUST 5000000) (JUST 5000000) FALSE
+    WHEN GeneralLiability THEN InsuranceLimits (JUST 1000000) (JUST 1000000) FALSE
+    WHEN AutomobileLiability THEN InsuranceLimits (JUST 1000000) NOTHING FALSE
+    WHEN UmbrellaLiability THEN InsuranceLimits (JUST 4000000) (JUST 4000000) FALSE
+    WHEN FidelityBond THEN InsuranceLimits (JUST 5000000) (JUST 5000000) FALSE
+
+DECLARE PolicyEvidence HAS
+    inForceAtSupplierExpense IS A BOOLEAN
+    perOccurrenceLimit IS A NUMBER
+    aggregateLimit IS A NUMBER
+    statutoryMinimumMet IS A BOOLEAN
+    primaryWithoutContribution IS A BOOLEAN
+    subrogationWaivedForRequiredBeneficiaries IS A BOOLEAN
+    AMBestAtLeastAMinus IS A BOOLEAN
+    promisesThirtyDaysPriorWrittenChangeNotice IS A BOOLEAN
+    requiredCoverageScopeAndBeneficiariesMet IS A BOOLEAN
+    satisfactoryCertificatesFurnished IS A BOOLEAN
+
+GIVEN form IS AN InsuranceForm
+      evidence IS A PolicyEvidence
+GIVETH A BOOLEAN
+`policy meets insurance requirements` MEANS
+    evidence's inForceAtSupplierExpense
+        AND evidence's primaryWithoutContribution
+        AND evidence's subrogationWaivedForRequiredBeneficiaries
+        AND evidence's AMBestAtLeastAMinus
+        AND evidence's promisesThirtyDaysPriorWrittenChangeNotice
+        AND evidence's requiredCoverageScopeAndBeneficiariesMet
+        AND evidence's satisfactoryCertificatesFurnished
+        AND ((NOT limits's statutoryMinimumGoverns) OR evidence's statutoryMinimumMet)
+        AND evidence's perOccurrenceLimit >= fromMaybe 0 limits's perOccurrenceMinimum
+        AND evidence's aggregateLimit >= fromMaybe 0 limits's aggregateMinimum
+  WHERE
+    limits MEANS `Exhibit 1 minimum limits` form
+
+GIVEN changesOn IS A DATE
+      writtenNoticeToCustomerReceivedOn IS A MAYBE DATE
+GIVETH A BOOLEAN
+`insurance modification or cancellation lead time met` MEANS
+    `has happened by` writtenNoticeToCustomerReceivedOn (changesOn - 30)
+
+GIVEN form IS AN InsuranceForm
+GIVETH A STRING
+`Exhibit 1 policy scope to verify` MEANS
+    CONSIDER form
+    WHEN WorkersCompensation THEN "Statutory workers compensation"
+    WHEN EmployersLiability THEN "Bodily injury and disease"
+    WHEN ProfessionalLiability THEN "Errors and omissions. Exhibit says should endorse for subcontractor services if any."
+    WHEN GeneralLiability THEN "Occurrence basis, premises operations, products and completed operations, contractual liability, and personal and advertising injury. Customer, subsidiaries and affiliates as additional insureds by certificate."
+    WHEN AutomobileLiability THEN "All leased, owned and non-owned vehicles, combined single bodily injury and property damage limit, Customer as additional insured by certificate."
+    WHEN UmbrellaLiability THEN "Follow-form excess over commercial general and automobile liability."
+    WHEN FidelityBond THEN "Third-party liability or client coverage. Customer, subsidiaries and affiliates as loss payees by certificate."

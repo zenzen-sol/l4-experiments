@@ -1,0 +1,189 @@
+IMPORT daydate
+IMPORT psa_core
+IMPORT psa_payment
+IMPORT psa_commercial
+IMPORT psa_services
+IMPORT psa_data
+IMPORT psa_risk
+IMPORT psa_agreement
+
+§ `Whole agreement scenarios`
+
+jan1 MEANS YMD 2026 1 1
+jan10 MEANS YMD 2026 1 10
+jan15 MEANS YMD 2026 1 15
+jan20 MEANS YMD 2026 1 20
+jan31 MEANS YMD 2026 1 31
+feb1 MEANS YMD 2026 2 1
+feb10 MEANS YMD 2026 2 10
+feb19 MEANS YMD 2026 2 19
+mar1 MEANS YMD 2026 3 1
+mar2 MEANS YMD 2026 3 2
+apr1 MEANS YMD 2026 4 1
+
+GIVEN party IS A Party
+      received IS A DATE
+GIVETH A MAYBE FormalNotice
+validNotice MEANS JUST (FormalNotice party TRUE PersonalDelivery TRUE TRUE TRUE TRUE (JUST received))
+
+-- C01 | Preamble, §§1.1–1.2, 2.3 | Executed affiliate Schedule attaches and affiliates can use work. Dedicated work needs approval.
+#ASSERT `separate Schedule contract and Supplier performance duties attach` TRUE TRUE
+#ASSERT NOT (`separate Schedule contract and Supplier performance duties attach` FALSE TRUE)
+#ASSERT `may use Services and Deliverables` TRUE
+#ASSERT `third-party services or products permitted` TRUE FALSE FALSE FALSE
+#ASSERT NOT (`third-party services or products permitted` TRUE TRUE FALSE FALSE)
+
+-- C02 | §§2.2, 2.5–2.8 | Fail screening, require immediate reassignment. Personal reassignment exception and 14-day replacement window.
+#ASSERT NOT (`personnel may be assigned under screening clause` FALSE)
+#ASSERT (`screening remedies` FALSE FALSE TRUE FALSE FALSE)'s customerMayRequireImmediateReassignment
+#ASSERT NOT (`screening remedies` FALSE FALSE TRUE FALSE FALSE)'s customerOwesBackgroundExplanationOrInformation
+#ASSERT `personnel reassignment permitted` TRUE TRUE TRUE FALSE
+#ASSERT NOT (`assess personnel concern` TRUE (JUST jan1) NOTHING jan15)'s customerMayRequireQualifiedReplacement
+#ASSERT (`assess personnel concern` TRUE (JUST jan1) NOTHING jan20)'s customerMayRequireQualifiedReplacement
+#ASSERT NOT (`replacement charge permitted` jan15 (JUST jan20))
+
+-- C03 | §§2.10–2.12 | NDA for staff with access, six-month boundary, T&M report content and monthly deadline.
+#ASSERT (`personnel NDA duties` FALSE TRUE TRUE)'s provideTrueCopyOnRequest
+#ASSERT `competitor assignment prohibited` TRUE TRUE (YMD 2026 7 31) jan1 (JUST jan31)
+#ASSERT NOT (`competitor assignment prohibited` TRUE TRUE (YMD 2026 8 1) jan1 (JUST jan31))
+#ASSERT NOT (`monthly report content complies` TimeAndMaterialsReport TRUE TRUE FALSE TRUE)
+#ASSERT `monthly status report duty` jan31 (JUST feb1) feb1 = PerformedLate
+
+-- C04 | §§3.1(a)-(d), 4.1(a), Art. 12 and 15 | Late delivery election differs from rejection and refund route.
+lateDelivery MEANS `assess scheduled delivery` (DeliveryFacts (JUST jan10) (JUST jan15) (validNotice Customer jan20) TRUE 850 NOTHING feb19)
+#ASSERT lateDelivery's deliveryStatus = PerformedLate
+#ASSERT lateDelivery's refundAmount = 850
+#ASSERT lateDelivery's refundDueOn = JUST feb19
+#ASSERT lateDelivery's refundStatus = Pending
+#ASSERT (`assess scheduled delivery` (DeliveryFacts (JUST jan10) NOTHING NOTHING TRUE 850 NOTHING feb19))'s refundAmount = 0
+#ASSERT NOT (`assess rejection and correction` (JUST jan1) TRUE NOTHING jan31)'s customerMayTerminateAndClaimPromptRefund
+#ASSERT (`assess rejection and correction` (JUST jan1) TRUE NOTHING feb1)'s customerMayExtendWithoutWaiver
+#ASSERT NOT (`assess rejection and correction` (JUST jan1) TRUE (JUST jan31) feb1)'s customerMayTerminateAndClaimPromptRefund
+#ASSERT `rejection refund` TRUE 850 120 = 970
+#ASSERT `invoice acceptance date` (AcceptanceEvidence FALSE FALSE TRUE (JUST jan20) NOTHING) ReasonableDetermination = JUST jan20
+#ASSERT `customer duty to confirm acceptance in writing` TRUE FALSE = ReviewRequired
+
+-- C05 | §§3.2-3.3, 5.6 and 5.9 | Fallback assignment, restricted contractor license, warranty through day 180, no repossession.
+#ASSERT (`project work rights` TRUE TRUE)'s supplierFallbackAssignmentApplies
+#ASSERT `pre-existing IP license use permitted` TRUE TheirContractedServiceProvider TRUE
+#ASSERT NOT (`pre-existing IP license use permitted` TRUE TheirContractedServiceProvider FALSE)
+#ASSERT `no-cost warranty correction required` (JUST jan1) (YMD 2026 6 30) TRUE
+#ASSERT NOT (`no-cost warranty correction required` (JUST jan1) (YMD 2026 7 1) TRUE)
+#ASSERT NOT `electronic repossession permitted`
+
+-- C06 | §§1.1, 4.3–4.5 | T&M rate on Saturday, express authorization, cap, expense and tax treatment.
+#ASSERT `billable time and materials rate` 9 (YMD 2026 1 3) FALSE 150 NOTHING = 150
+#ASSERT `billable time and materials rate` 4 (YMD 2026 1 3) FALSE 150 (JUST 180) = 180
+#ASSERT `weekly hours billable` 40 FALSE
+#ASSERT NOT (`weekly hours billable` 41 FALSE)
+#ASSERT `weekly hours billable` 41 TRUE
+#ASSERT `expense reimbursable` 250 FALSE = 0
+#ASSERT `tax chargeable on invoice` SupplierIncomeOrGrossReceiptsTax 200 = 0
+#ASSERT `invoice line total at Schedule prices` 100 2 150 20 10 = 430
+
+-- C07 | §4.6(a)-(c) | Three-year record boundary and separate audit instruments. Exactly 10% qualifies.
+#ASSERT `accounting records and audit access required` FALSE (JUST (YMD 2024 2 29)) (YMD 2027 2 28)
+#ASSERT NOT (`accounting records and audit access required` FALSE (JUST (YMD 2024 2 29)) (YMD 2027 3 1))
+audit MEANS `assess audit overpayment and costs` 140 100 1000 70 (JUST jan1) (JUST jan10) NOTHING (JUST feb10) feb10
+#ASSERT audit's auditCostThresholdMet
+#ASSERT audit's remittanceAmount = 140
+#ASSERT audit's remittanceDueOn = JUST jan31
+#ASSERT audit's remittanceStatus = Missed
+#ASSERT audit's auditCostsDueOn = JUST (YMD 2026 2 9)
+#ASSERT audit's auditCostsStatus = PerformedLate
+#ASSERT NOT (`assess audit overpayment and costs` 140 99 1000 70 (JUST jan1) NOTHING NOTHING NOTHING feb10)'s auditCostThresholdMet
+
+-- C08 | §§6.1, 6.2(a)-(b), 6.3, 6.5–6.7, Art. 12 | Separate breach and termination notices, convenience lead, excuse, settlement and wind-down.
+#ASSERT `end date of incorporated Schedule` (JUST mar1) (JUST jan31) = JUST jan31
+#ASSERT NOT (`assess Customer termination for breach` TRUE (validNotice Customer jan1) TRUE NOTHING (validNotice Customer jan31) feb1)'s terminationNoticeEffective
+#ASSERT (`assess Customer termination for breach` TRUE (validNotice Customer jan1) TRUE NOTHING (validNotice Customer feb1) feb1)'s terminationNoticeEffective
+#ASSERT NOT (`assess Customer termination for breach` TRUE (validNotice Customer jan1) TRUE (JUST jan31) (validNotice Customer feb1) feb1)'s customerMayGiveTerminationNotice
+#ASSERT `Customer convenience termination date` (validNotice Customer jan1) (JUST jan31) jan10 = JUST jan31
+#ASSERT `Customer convenience termination date` (validNotice Customer jan1) (JUST (YMD 2026 1 30)) jan10 = NOTHING
+#ASSERT `Supplier nonperformance excused to that extent` TRUE TRUE TRUE
+#ASSERT NOT (`Supplier nonperformance excused to that extent` TRUE TRUE FALSE)
+#ASSERT (`termination settlement components` 1000 600 150)'s customerOwesForPerformedServices = 400
+#ASSERT (`termination settlement components` 1000 600 150)'s supplierOwesUnearnedPrepaymentRefund = 150
+#ASSERT `orderly wind-down required` TRUE FALSE TRUE
+#ASSERT `requested wind-down compensation` TRUE 2 NOTHING 120 NOTHING = 240
+#ASSERT `requested wind-down compensation` TRUE 2 (JUST 100) 120 (JUST 175) = 175
+
+-- C09 | §§7.1–7.5, 7.9, Art. 15 | Public domain exception withheld for sensitive data. Third-party consent and flow-down required.
+sensitiveInfo MEANS InformationFacts TRUE TRUE TRUE TRUE FALSE FALSE FALSE FALSE
+publicInfo MEANS InformationFacts FALSE FALSE TRUE TRUE FALSE FALSE FALSE FALSE
+#ASSERT `protected as Confidential Information` sensitiveInfo
+#ASSERT NOT (`protected as Confidential Information` publicInfo)
+#ASSERT NOT (`voluntary disclosure permitted by Article 7` (DisclosureFacts Supplier sensitiveInfo ReceivingPartyContractor TRUE TRUE TRUE TRUE FALSE))
+#ASSERT `voluntary disclosure permitted by Article 7` (DisclosureFacts Supplier sensitiveInfo ReceivingPartyContractor TRUE TRUE TRUE TRUE TRUE)
+#ASSERT (`sensitive data incident duties` TRUE TRUE FALSE)'s notifyCustomerAsSoonAsPracticableFromDiscovery
+#ASSERT `compelled disclosure under Article 7` TRUE TRUE FALSE FALSE TRUE FALSE FALSE = DisclosurePermitted
+#ASSERT `compelled disclosure under Article 7` TRUE TRUE TRUE FALSE TRUE FALSE FALSE = DisclosureForbidden
+#ASSERT `compelled disclosure under Article 7` TRUE TRUE TRUE TRUE TRUE TRUE FALSE = DisclosureNeedsReview
+
+-- C10 | §§7.6, 7.8, 7.10 | Retention exception, return/erase readings, injunction option, audit boundary.
+#ASSERT (`disposal and retention duties for copy` TRUE TRUE TRUE TRUE TRUE DestroyOrPermanentlyErase TRUE RequestAtEnd)'s legallyRequiredCopiesMayBeRetainedUnderConfidentiality
+#ASSERT NOT (`disposal and retention duties for copy` TRUE FALSE FALSE FALSE TRUE DestroyOrPermanentlyErase TRUE RequestAtEnd)'s promptDestructionOrErasureRequired
+#ASSERT (`disposal and retention duties for copy` TRUE FALSE FALSE FALSE TRUE DestroyOrPermanentlyErase TRUE RequestOrEnd)'s writtenErasureAcknowledgmentRequired
+#ASSERT `discloser may immediately seek injunction` TRUE
+#ASSERT `Supplier must provide security and regulatory audit access` TRUE TRUE TRUE OrdinaryComplianceAudit (JUST jan10) jan20
+#ASSERT NOT (`Supplier must provide security and regulatory audit access` TRUE TRUE TRUE OrdinaryComplianceAudit (JUST jan15) jan20)
+#ASSERT `Supplier must provide security and regulatory audit access` TRUE TRUE TRUE DataProtectionInvestigation NOTHING jan20
+
+-- C11 | §§8.1–8.4, Art. 12 | Material-prejudice qualification, earlier deadline, timely election and late fallback.
+#ASSERT (`indemnity and prejudice` (IndemnityFacts TRUE TRUE FALSE TRUE FALSE FALSE TRUE) TRUE)'s reliefLimitedToProvedPrejudiceExtent
+timelyDefense MEANS `assess defense election` (validNotice Customer jan1) (JUST jan20) (validNotice Supplier jan10) TRUE FALSE jan20
+lateDefense MEANS `assess defense election` (validNotice Customer jan1) (JUST jan20) (validNotice Supplier jan15) TRUE TRUE jan20
+#ASSERT timelyDefense's responseDueOn = JUST jan10
+#ASSERT timelyDefense's supplierControlsDefenseAndNegotiations
+#ASSERT lateDefense's indemniteesMayDefendOrSettleAtSupplierCost
+#ASSERT lateDefense's supplierMustReimbursePromptlyOnDemand
+#ASSERT (`assess defense election` (validNotice Customer jan15) (JUST jan20) NOTHING FALSE FALSE jan20)'s cutoffPrecedesNotice
+#ASSERT NOT (`Supplier settlement permitted` TRUE FALSE)
+
+-- C12 | §8.5 and Art. 9 | Remedy order, amortization exception, category and independent foreseeability filters.
+#ASSERT `priority of Supplier IP remedies` TRUE FALSE TRUE TRUE FALSE FALSE = ProvideEquivalentNoninfringingReplacement
+#ASSERT `priority of Supplier IP remedies` TRUE FALSE FALSE TRUE TRUE FALSE = CustomerMaySurrenderForRefund
+#ASSERT `IP surrender refund` TRUE 1000 TRUE FALSE 150 = 850
+#ASSERT `IP surrender refund` TRUE 1000 TRUE TRUE 150 = 1000
+#ASSERT `Article 9 damages filter` LostProfitsOrRevenue FALSE FALSE FALSE TRUE TRUE = BarredByCategory
+#ASSERT `Article 9 damages filter` LostProfitsOrRevenue FALSE TRUE FALSE TRUE TRUE = NoBarInArticleNine
+#ASSERT `Article 9 damages filter` LostProfitsOrRevenue FALSE TRUE FALSE TRUE FALSE = BarredAsUnforeseeableBreachDamage
+
+-- C13 | Art. 10 and Ex. 1 | Correct limits, umbrella shortfall, notice boundary.
+#ASSERT (`Exhibit 1 minimum limits` ProfessionalLiability)'s aggregateMinimum = JUST 5000000
+#ASSERT (`Exhibit 1 minimum limits` WorkersCompensation)'s statutoryMinimumGoverns
+policyAtLimit MEANS PolicyEvidence TRUE 4000000 4000000 TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+policyShort MEANS PolicyEvidence TRUE 4000000 3999999 TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+#ASSERT `policy meets insurance requirements` UmbrellaLiability policyAtLimit
+#ASSERT NOT (`policy meets insurance requirements` UmbrellaLiability policyShort)
+#ASSERT `insurance modification or cancellation lead time met` jan31 (JUST jan1)
+#ASSERT NOT (`insurance modification or cancellation lead time met` jan31 (JUST jan10))
+
+-- C14 | Arts. 11–13, §14.2 | Affiliate assignment, void Supplier assignment, proper receipt, force majeure and signed amendments.
+#ASSERT (`assess assignment` Customer CustomerAffiliateTransfer FALSE)'s allowed
+#ASSERT (`assess assignment` Supplier OtherTransfer FALSE)'s voidAsPurported
+#ASSERT `notice address or addressee change effective on receipt` (validNotice Customer jan10) Customer jan15 = JUST jan10
+#ASSERT `force majeure removes liability to that extent` TRUE FALSE FALSE FALSE TRUE
+#ASSERT NOT (`force majeure removes liability to that extent` TRUE FALSE FALSE TRUE TRUE)
+#ASSERT NOT (`amendment supplement or modification binds under Master` TRUE ElectronicAgreementOrSignature FALSE)
+#ASSERT `amendment supplement or modification binds under Master` TRUE ElectronicAgreementOrSignature TRUE
+#ASSERT `controlling terms for issue` TRUE TRUE TRUE TRUE = AmendedTerms
+#ASSERT `controlling terms for issue` FALSE TRUE TRUE FALSE = TermsUndetermined
+
+-- C15 | §§6.8, 14.3–14.12 | Exclusive forum and waiver covenant, cumulative remedies, severability and survival.
+#ASSERT NOT (`forum satisfies exclusive forum clause` TRUE FALSE)
+#ASSERT `defense barred by forum covenant` TRUE ForumNonConveniens
+#ASSERT NOT `delay failure or partial exercise alone waives remedies`
+#ASSERT `contract remedies are cumulative` FALSE
+#ASSERT `remainder continues despite invalid part` TRUE
+#ASSERT `provision survives termination or expiry` FALSE TRUE
+#ASSERT NOT (`publicity permitted under Master` TRUE FALSE)
+#ASSERT NOT `Supplier or personnel may bind Customer under Master`
+
+-- C16 | §§5.1–5.11 | Renewal, warranty start, and contractual TSR destination gate.
+#ASSERT `Supplier assurances given anew` TRUE
+#ASSERT `conformity warranty in force` (JUST jan1) jan1
+#ASSERT NOT (`conformity warranty in force` (JUST jan10) jan1)
+#ASSERT (`contractual export duties` TRUE FALSE TRUE TRUE GroupD1 FALSE)'s specifiedTSRExportProhibited
+#ASSERT NOT (`contractual export duties` TRUE FALSE TRUE FALSE GroupD1 FALSE)'s specifiedTSRExportProhibited
+#ASSERT (`contractual export duties` TRUE TRUE FALSE FALSE OtherDestinationGroup TRUE)'s promptWrittenEncryptionDisclosureRequired

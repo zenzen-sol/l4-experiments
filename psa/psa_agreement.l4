@@ -1,0 +1,114 @@
+IMPORT psa_core
+
+§ `Articles 11 through 14`
+
+DECLARE AssignmentRoute IS ONE OF
+    CustomerAffiliateTransfer
+    CustomerMergerSuccessor
+    CustomerSaleOfAllOrSubstantiallyAllStockOrAssets
+    OtherTransfer
+
+DECLARE AssignmentAssessment HAS
+    allowed IS A BOOLEAN
+    voidAsPurported IS A BOOLEAN
+    otherPartyMustNotUnreasonablyWithholdOrDelayConsent IS A BOOLEAN
+
+GIVEN assigningParty IS A Party
+      route IS AN AssignmentRoute
+      priorWrittenConsent IS A BOOLEAN
+GIVETH AN AssignmentAssessment
+`assess assignment` MEANS
+    AssignmentAssessment permitted (NOT permitted) consentRequired
+  WHERE
+    consentRequired MEANS NOT (assigningParty = Customer AND (NOT (route = OtherTransfer)))
+    permitted MEANS (NOT consentRequired) OR priorWrittenConsent
+
+GIVEN nonperformanceCausedByQualifyingBeyondControlEvent IS A BOOLEAN
+      invokingPartyContributed IS A BOOLEAN
+      avoidableByCommerciallyReasonablePrecautions IS A BOOLEAN
+      commerciallyReasonableWorkaroundAvailable IS A BOOLEAN
+      allReasonableEffortsToResumeContinue IS A BOOLEAN
+GIVETH A BOOLEAN
+`force majeure removes liability to that extent` MEANS
+    nonperformanceCausedByQualifyingBeyondControlEvent AND (NOT invokingPartyContributed)
+        AND (NOT avoidableByCommerciallyReasonablePrecautions) AND (NOT commerciallyReasonableWorkaroundAvailable)
+        AND allReasonableEffortsToResumeContinue
+
+GIVEN relatesToSameSubjectMatter IS A BOOLEAN
+      priorAgreementPromiseProposalStatementOrNegotiation IS A BOOLEAN
+      currentInstrumentEffective IS A BOOLEAN
+GIVETH A BOOLEAN
+`prior dealings superseded` MEANS
+    currentInstrumentEffective AND relatesToSameSubjectMatter AND priorAgreementPromiseProposalStatementOrNegotiation
+
+DECLARE AmendmentMedium IS ONE OF SignedNonElectronicWriting, ElectronicAgreementOrSignature, OnlineTermsOrSupplierForm
+
+GIVEN writingSignedByBothAuthorizedRepresentatives IS A BOOLEAN
+      medium IS AN AmendmentMedium
+      customerFirstAgreedInNonElectronicWriting IS A BOOLEAN
+GIVETH A BOOLEAN
+`amendment supplement or modification binds under Master` MEANS
+    writingSignedByBothAuthorizedRepresentatives
+        AND (medium = SignedNonElectronicWriting OR customerFirstAgreedInNonElectronicWriting)
+
+GIVEN tenderedElectronically IS A BOOLEAN
+      customerFirstAgreedInNonElectronicWriting IS A BOOLEAN
+GIVETH A BOOLEAN
+`electronic execution permitted by Master` MEANS (NOT tenderedElectronically) OR customerFirstAgreedInNonElectronicWriting
+
+`contractual governing law` MEANS "Laws of the United States and State of New York"
+
+GIVEN matterArisesOutOfAgreement IS A BOOLEAN
+      federalOrStateCourtInNewYorkCounty IS A BOOLEAN
+GIVETH A BOOLEAN
+`forum satisfies exclusive forum clause` MEANS (NOT matterArisesOutOfAgreement) OR federalOrStateCourtInNewYorkCounty
+
+DECLARE ForumDefense IS ONE OF ForumNonConveniens, SovereignImmunity, ActOfState, AnalogousDefense, OtherDefense
+
+GIVEN actionArisesOutOfAgreement IS A BOOLEAN
+      defense IS A ForumDefense
+GIVETH A BOOLEAN
+`defense barred by forum covenant` MEANS actionArisesOutOfAgreement AND (NOT (defense = OtherDefense))
+
+`delay failure or partial exercise alone waives remedies` MEANS FALSE
+
+GIVEN expresslyExclusiveRemedy IS A BOOLEAN
+GIVETH A BOOLEAN
+`contract remedies are cumulative` MEANS NOT expresslyExclusiveRemedy
+
+`headings control interpretation` MEANS FALSE
+
+GIVEN contextOrExpressTextIndicatesOtherwise IS A BOOLEAN
+GIVETH A BOOLEAN
+`article or section cross-reference includes its subdivisions` MEANS NOT contextOrExpressTextIndicatesOtherwise
+
+GIVEN particularPartHeldInvalidByCompetentCourt IS A BOOLEAN
+GIVETH A BOOLEAN
+`remainder continues despite invalid part` MEANS particularPartHeldInvalidByCompetentCourt
+
+GIVEN contemplatesPostEndPerformance IS A BOOLEAN
+      expresslyIllustratedSurvivingRightOrDuty IS A BOOLEAN
+GIVETH A BOOLEAN
+`provision survives termination or expiry` MEANS contemplatesPostEndPerformance OR expresslyIllustratedSurvivingRightOrDuty
+
+GIVEN copyIsSignedFacsimileOrReliableMechanicalCopyOfSignedInstrument IS A BOOLEAN
+GIVETH A BOOLEAN
+`signed copy may be relied on as original` MEANS copyIsSignedFacsimileOrReliableMechanicalCopyOfSignedInstrument
+
+`counterparts together constitute one instrument` MEANS TRUE
+
+GIVEN publicityUsesOtherPartyOrRelatedEntityIdentityOrMarks IS A BOOLEAN
+      priorWrittenConsent IS A BOOLEAN
+GIVETH A BOOLEAN
+`publicity permitted under Master` MEANS (NOT publicityUsesOtherPartyOrRelatedEntityIdentityOrMarks) OR priorWrittenConsent
+
+`examples or inclusion language exhaust the list` MEANS FALSE
+
+`Supplier or personnel may bind Customer under Master` MEANS FALSE
+
+GIVEN noticeOfAddressChange IS A MAYBE FormalNotice
+      changingParty IS A Party
+      asOf IS A DATE
+GIVETH A MAYBE DATE
+`notice address or addressee change effective on receipt` MEANS
+    `verified notice from` changingParty noticeOfAddressChange asOf

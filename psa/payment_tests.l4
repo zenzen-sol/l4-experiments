@@ -1,0 +1,101 @@
+IMPORT psa_core
+IMPORT psa_payment
+IMPORT daydate
+
+§ `Invoice, payment and nonpayment cure scenarios`
+
+received MEANS YMD 2026 1 1
+due MEANS YMD 2026 3 2
+noticeDay MEANS YMD 2026 3 4
+cureDay MEANS YMD 2026 4 3
+nextDay MEANS YMD 2026 4 4
+
+GIVEN day IS A DATE
+      ccCounsel IS A BOOLEAN
+GIVETH A MAYBE FormalNotice
+nonpaymentNoticeOn MEANS JUST (FormalNotice Supplier TRUE OvernightDelivery TRUE ccCounsel TRUE TRUE (JUST day))
+
+GIVEN asOf IS A DATE
+      disputed IS A NUMBER
+      credits IS A LIST OF PaymentCredit
+      notice IS A MAYBE FormalNotice
+      reading IS A PostCureReading
+GIVETH A PaymentAssessment
+invoiceCase MEANS
+    `assess invoice and nonpayment cure`
+        (InvoiceFacts MasterTerms asOf (OtherMonthlyCharge (YMD 2025 12 31)) received
+            (JUST received) TRUE 1000 disputed credits notice TRUE TRUE reading)
+
+-- P01 | §4.1(a), §3.1(d), Art. 15 | Determination and later written confirmation give different invoice gates.
+acceptance MEANS AcceptanceEvidence TRUE TRUE FALSE (JUST received) (JUST (YMD 2026 1 3))
+#ASSERT `invoice timing permitted` (DeliverableCharge (`invoice acceptance date` acceptance ReasonableDetermination)) (YMD 2026 1 2)
+#ASSERT NOT (`invoice timing permitted` (DeliverableCharge (`invoice acceptance date` acceptance WrittenConfirmation)) (YMD 2026 1 2))
+
+-- P02 | §4.1(b), §4.2 | No arrears invoice by period close. Receipt + 60 calendar days.
+#ASSERT NOT (`invoice timing permitted` (OtherMonthlyCharge (YMD 2025 12 31)) (YMD 2025 12 31))
+#ASSERT (invoiceCase due 0 EMPTY NOTHING RightAccruedAtExpiry)'s dueOn = JUST due
+
+-- P03 | §4.2 | Partial dispute leaves 750 due. Cumulative credits on the boundary satisfy it.
+ordinary MEANS invoiceCase due 250 (LIST (PaymentCredit received 300), (PaymentCredit due 450)) NOTHING RightAccruedAtExpiry
+#ASSERT ordinary's undisputedAmount = 750
+#ASSERT ordinary's paymentStatus = PerformedOnTime
+#ASSERT ordinary's outstandingAsOf = 0
+
+-- P04 | §§4.2, 6.4 | Fully disputed amount produces no payment trigger or termination right.
+fullyDisputed MEANS invoiceCase nextDay 1000 EMPTY (nonpaymentNoticeOn noticeDay TRUE) RightAccruedAtExpiry
+#ASSERT fullyDisputed's paymentStatus = NotApplicable
+#ASSERT NOT fullyDisputed's supplierMayTerminateAffectedServices
+
+-- P05 | §§4.2, 6.4, Art. 12 | Premature notice and missing Counsel copy fail to start cure.
+premature MEANS invoiceCase nextDay 0 EMPTY (nonpaymentNoticeOn due TRUE) RightAccruedAtExpiry
+missingCopy MEANS invoiceCase nextDay 0 EMPTY (nonpaymentNoticeOn noticeDay FALSE) RightAccruedAtExpiry
+#ASSERT premature's qualifyingNoticeOn = NOTHING
+#ASSERT missingCopy's cureEndsOn = NOTHING
+#ASSERT missingCopy's paymentStatus = Missed
+
+-- P06 | §§4.2, 6.4 | Payment late under §4.2, cured on day 30. Termination remains unavailable.
+cured MEANS invoiceCase cureDay 0 (LIST (PaymentCredit cureDay 1000)) (nonpaymentNoticeOn noticeDay TRUE) RightAccruedAtExpiry
+#ASSERT cured's paymentStatus = PerformedLate
+#ASSERT cured's cureEndsOn = JUST cureDay
+#ASSERT cured's cureStatus = PerformedOnTime
+#ASSERT NOT cured's supplierMayTerminateAffectedServices
+
+-- P07 | §6.4 | With an unpaid balance, cure is pending on day 30. Day 31 permits election for affected Services.
+duringCure MEANS invoiceCase cureDay 0 EMPTY (nonpaymentNoticeOn noticeDay TRUE) RightAccruedAtExpiry
+missedCure MEANS invoiceCase nextDay 0 EMPTY (nonpaymentNoticeOn noticeDay TRUE) RightAccruedAtExpiry
+#ASSERT duringCure's cureStatus = Pending
+#ASSERT NOT duringCure's supplierMayTerminateAffectedServices
+#ASSERT missedCure's cureStatus = Missed
+#ASSERT missedCure's supplierMayTerminateAffectedServices
+
+-- P08 | §6.4 | Post-cure late payment changes the power under the balance-at-exercise reading.
+lateCredit MEANS LIST (PaymentCredit nextDay 1000)
+afterExpiry MEANS invoiceCase nextDay 0 lateCredit (nonpaymentNoticeOn noticeDay TRUE) UseMasterDefault
+atExercise MEANS invoiceCase nextDay 0 lateCredit (nonpaymentNoticeOn noticeDay TRUE) BalanceRequiredAtExercise
+#ASSERT `default post-cure reading` = RightAccruedAtExpiry
+#ASSERT afterExpiry's cureStatus = PerformedLate
+#ASSERT afterExpiry's supplierMayTerminateAffectedServices
+#ASSERT NOT atExercise's supplierMayTerminateAffectedServices
+#ASSERT (invoiceCase nextDay 0 EMPTY (nonpaymentNoticeOn noticeDay TRUE) BalanceRequiredAtExercise)'s supplierMayTerminateAffectedServices
+
+-- P09 | §14.13, Ex. 2 | A different controlling Schedule term blocks the master assessment.
+#ASSERT `controlling terms for issue` FALSE TRUE TRUE TRUE = ScheduleTerms
+overridden MEANS `assess invoice and nonpayment cure` (InvoiceFacts ScheduleTerms due (DeliverableCharge (JUST received)) received (JUST received) TRUE 1000 0 EMPTY NOTHING FALSE TRUE RightAccruedAtExpiry)
+#ASSERT overridden's paymentStatus = ReviewRequired
+
+-- P10 | §4.2 | Native event form, due-date performance and late performance.
+#TRACE `undisputed invoice payment duty` AT 0 WITH
+    PARTY Customer DOES UndisputedBalancePaid AT 60
+#TRACE `undisputed invoice payment duty` AT 0 WITH
+    PARTY Customer DOES AdvanceInvoiceClock AT 61
+
+-- P11 | §§4.1–4.2 and 6.4 | No receipt, invalid invoice timing, monthly-cycle miss and continued performance.
+unreceived MEANS `assess invoice and nonpayment cure` (InvoiceFacts MasterTerms due (OtherMonthlyCharge (YMD 2025 12 31)) received NOTHING TRUE 1000 0 EMPTY NOTHING FALSE TRUE BalanceRequiredAtExercise)
+tooEarly MEANS `assess invoice and nonpayment cure` (InvoiceFacts MasterTerms due (DeliverableCharge (JUST due)) received (JUST received) TRUE 1000 0 EMPTY NOTHING FALSE TRUE BalanceRequiredAtExercise)
+#ASSERT unreceived's paymentStatus = AwaitingTrigger
+#ASSERT unreceived's dueOn = NOTHING
+#ASSERT tooEarly's paymentStatus = NotApplicable
+#ASSERT `Supplier duty to invoice accepted Deliverable` (JUST received) NOTHING due = Pending
+#ASSERT `Supplier monthly arrears invoicing duty` (YMD 2025 12 31) (JUST (YMD 2026 1 31)) NOTHING due = Missed
+#ASSERT `Supplier monthly arrears invoicing duty` (YMD 2025 12 31) NOTHING NOTHING due = ReviewRequired
+#ASSERT NOT `good-faith payment dispute by itself suspends other performance`

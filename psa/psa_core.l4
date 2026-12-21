@@ -1,0 +1,120 @@
+IMPORT prelude
+IMPORT daydate
+
+§ `Preamble, Articles 12 and 14, and Exhibit 2`
+
+DECLARE Party IS ONE OF Customer, Supplier
+
+DECLARE TermsSource IS ONE OF
+    MasterTerms
+    ScheduleTerms
+    AmendedTerms
+    TermsUndetermined
+
+-- §14.13 gives the conflicting Schedule control over its subject matter.
+-- First validate amendments under §14.2. "amended" means a controlling,
+-- effective amendment actually changes the rule at issue.
+GIVEN amended IS A BOOLEAN
+      scheduleExecuted IS A BOOLEAN
+      scheduleConflictOnIssue IS A BOOLEAN
+      scopeResolved IS A BOOLEAN
+GIVETH A TermsSource
+`controlling terms for issue` MEANS
+    BRANCH
+        IF NOT scopeResolved THEN TermsUndetermined
+        IF amended THEN AmendedTerms
+        IF scheduleExecuted AND scheduleConflictOnIssue THEN ScheduleTerms
+        OTHERWISE MasterTerms
+
+DECLARE NoticeMethod IS ONE OF
+    PersonalDelivery
+    OvernightDelivery
+    FirstClassPrepaidReturnReceiptRequested
+    OtherDelivery
+
+DECLARE FormalNotice HAS
+    fromParty IS A Party
+    inWriting IS A BOOLEAN
+    method IS A NoticeMethod
+    toCorrectAddress IS A BOOLEAN
+    generalCounselCopySent IS A BOOLEAN
+    relatesToSchedule IS A BOOLEAN
+    scheduleContactCopySent IS A BOOLEAN
+    receivedOn IS A MAYBE DATE
+
+-- Article 12. Copies are treated as required for an effective formal notice.
+GIVEN notice IS A FormalNotice
+GIVETH A MAYBE DATE
+`formal notice effective date` MEANS
+    IF notice's inWriting
+        AND NOT (notice's method = OtherDelivery)
+        AND notice's toCorrectAddress
+        AND ((NOT (notice's fromParty = Supplier)) OR notice's generalCounselCopySent)
+        AND ((NOT notice's relatesToSchedule) OR notice's scheduleContactCopySent)
+    THEN notice's receivedOn
+    ELSE NOTHING
+
+§ `Calendar and dated evidence`
+
+DECLARE DutyStatus IS ONE OF
+    AwaitingTrigger
+    Pending
+    PerformedOnTime
+    PerformedLate
+    Missed
+    NotApplicable
+    ReviewRequired
+
+GIVEN eventDate IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A BOOLEAN
+`has happened by` MEANS
+    CONSIDER eventDate
+    WHEN NOTHING THEN FALSE
+    WHEN JUST day THEN day <= asOf
+
+-- Close of the local assessment date. Performance on the deadline is timely.
+GIVEN deadline IS A MAYBE DATE
+      performed IS A MAYBE DATE
+      asOf IS A DATE
+GIVETH A DutyStatus
+`dated duty status` MEANS
+    CONSIDER deadline
+    WHEN NOTHING THEN AwaitingTrigger
+    WHEN JUST due THEN
+        BRANCH
+            IF `has happened by` performed (IF due <= asOf THEN due ELSE asOf) THEN PerformedOnTime
+            IF `has happened by` performed asOf THEN PerformedLate
+            IF asOf > due THEN Missed
+            OTHERWISE Pending
+
+GIVEN firstDay IS A MAYBE DATE
+      days IS A NUMBER
+GIVETH A MAYBE DATE
+`days after known date` MEANS
+    CONSIDER firstDay
+    WHEN NOTHING THEN NOTHING
+    WHEN JUST day THEN JUST (day + days)
+
+GIVEN amount IS A NUMBER
+GIVETH A NUMBER
+`positive balance` MEANS IF amount > 0 THEN amount ELSE 0
+
+GIVEN sender IS A Party
+      notice IS A MAYBE FormalNotice
+      asOf IS A DATE
+GIVETH A MAYBE DATE
+`verified notice from` MEANS
+    CONSIDER notice
+    WHEN NOTHING THEN NOTHING
+    WHEN JUST message THEN
+        IF message's fromParty = sender AND `has happened by` (`formal notice effective date` message) asOf
+        THEN `formal notice effective date` message
+        ELSE NOTHING
+
+GIVEN required IS A BOOLEAN
+      done IS A BOOLEAN
+GIVETH A DutyStatus
+`assess qualitative duty` MEANS
+    IF required THEN (IF done THEN PerformedOnTime ELSE ReviewRequired)
+    ELSE NotApplicable

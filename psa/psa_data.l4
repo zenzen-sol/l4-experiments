@@ -1,0 +1,186 @@
+IMPORT psa_core
+IMPORT daydate
+
+§ `Article 7 and Article 15 information classifications`
+
+DECLARE InformationFacts HAS
+    customerSensitive IS A BOOLEAN
+    customerProvidedUnderContract IS A BOOLEAN
+    meetsGeneralConfidentialDefinition IS A BOOLEAN
+    provedPublicDomain IS A BOOLEAN
+    provedPreviouslyKnownWithoutDuty IS A BOOLEAN
+    provedPubliclyDisclosedByDiscloser IS A BOOLEAN
+    provedIndependentDevelopmentWithoutAccessOrUse IS A BOOLEAN
+    provedLawfulUnrestrictedThirdPartySource IS A BOOLEAN
+
+GIVEN info IS AN InformationFacts
+GIVETH A BOOLEAN
+`protected as Confidential Information` MEANS
+    info's customerSensitive OR
+        (info's meetsGeneralConfidentialDefinition
+            AND NOT (info's provedPublicDomain OR info's provedPreviouslyKnownWithoutDuty
+                OR info's provedPubliclyDisclosedByDiscloser OR info's provedIndependentDevelopmentWithoutAccessOrUse
+                OR info's provedLawfulUnrestrictedThirdPartySource))
+
+GIVEN info IS AN InformationFacts
+GIVETH A BOOLEAN
+`covered as Customer Data in Supplier hands` MEANS info's customerSensitive OR info's customerProvidedUnderContract
+
+DECLARE InformationHandlingDuties HAS
+    holdInTrustAndConfidence IS A BOOLEAN
+    useOwnConfidentialStandardAtLeastReasonable IS A BOOLEAN
+    sensitiveDataAdministrativeTechnicalPhysicalSafeguards IS A BOOLEAN
+    sensitiveDataHandleOnlyAsDirected IS A BOOLEAN
+
+GIVEN receiver IS A Party
+      info IS AN InformationFacts
+GIVETH AN InformationHandlingDuties
+`information safeguards required` MEANS
+    InformationHandlingDuties confidential confidential enhanced enhanced
+  WHERE
+    confidential MEANS `protected as Confidential Information` info
+    enhanced MEANS receiver = Supplier AND info's customerSensitive
+
+GIVEN receiver IS A Party
+      info IS AN InformationFacts
+      necessaryForContractServices IS A BOOLEAN
+      followsCustomerInstructions IS A BOOLEAN
+      ownBenefit IS A BOOLEAN
+      writtenAuthorizationFromDiscloser IS A BOOLEAN
+      otherwiseAuthorizedUnderContract IS A BOOLEAN
+GIVETH A BOOLEAN
+`information use permitted under Article 7` MEANS
+    supplierPurposeSatisfied AND sensitiveDirectionSatisfied AND ownBenefitAllowed
+  WHERE
+    supplierPurposeSatisfied MEANS
+        (NOT (receiver = Supplier AND `covered as Customer Data in Supplier hands` info)) OR necessaryForContractServices
+    sensitiveDirectionSatisfied MEANS (NOT (receiver = Supplier AND info's customerSensitive)) OR followsCustomerInstructions
+    ownBenefitAllowed MEANS
+        (NOT (`protected as Confidential Information` info AND ownBenefit))
+            OR writtenAuthorizationFromDiscloser OR otherwiseAuthorizedUnderContract
+
+DECLARE RecipientKind IS ONE OF
+    ReceivingPartyEmployee
+    ReceivingPartyContractor
+    EmployeeOfCustomerAffiliate
+    OtherThirdParty
+
+DECLARE DisclosureFacts HAS
+    receiver IS A Party
+    info IS AN InformationFacts
+    recipient IS A RecipientKind
+    necessaryForContractPurpose IS A BOOLEAN
+    followsCustomerDirections IS A BOOLEAN
+    priorWrittenConsent IS A BOOLEAN
+    agreedEquivalentConfidentiality IS A BOOLEAN
+    signedSensitiveDataProtections IS A BOOLEAN
+
+GIVEN disclosure IS A DisclosureFacts
+GIVETH A BOOLEAN
+`voluntary disclosure permitted by Article 7` MEANS
+    BRANCH
+        IF disclosure's info's customerSensitive AND disclosure's receiver = Supplier THEN sensitiveRoute
+        IF disclosure's receiver = Supplier AND `covered as Customer Data in Supplier hands` disclosure's info
+            AND (NOT disclosure's necessaryForContractPurpose) THEN FALSE
+        IF NOT (`protected as Confidential Information` disclosure's info) THEN TRUE
+        IF disclosure's priorWrittenConsent THEN TRUE
+        IF disclosure's info's customerSensitive THEN FALSE
+        IF disclosure's receiver = Customer AND disclosure's recipient = EmployeeOfCustomerAffiliate THEN TRUE
+        OTHERWISE ordinaryAccess
+  WHERE
+    sensitiveRoute MEANS disclosure's necessaryForContractPurpose AND disclosure's followsCustomerDirections
+        AND (disclosure's recipient = ReceivingPartyEmployee
+            OR (disclosure's priorWrittenConsent AND disclosure's signedSensitiveDataProtections))
+    ordinaryAccess MEANS disclosure's necessaryForContractPurpose
+        AND (disclosure's recipient = ReceivingPartyEmployee
+            OR (disclosure's recipient = ReceivingPartyContractor AND disclosure's agreedEquivalentConfidentiality))
+
+DECLARE DisclosureDecision IS ONE OF DisclosurePermitted, DisclosureForbidden, DisclosureNeedsReview
+
+GIVEN requiredByApplicableLawRuleOrOrder IS A BOOLEAN
+      priorNoticePracticable IS A BOOLEAN
+      priorNoticeLegallyPermissible IS A BOOLEAN
+      priorWrittenNoticeGiven IS A BOOLEAN
+      minimumReasonablyNecessaryDisclosure IS A BOOLEAN
+      isSupplierDisclosingCustomerSensitiveData IS A BOOLEAN
+      sensitiveDataConsentAndThirdPartyProtectionsSatisfied IS A BOOLEAN
+GIVETH A DisclosureDecision
+`compelled disclosure under Article 7` MEANS
+    BRANCH
+        IF NOT requiredByApplicableLawRuleOrOrder THEN DisclosureForbidden
+        IF NOT minimumReasonablyNecessaryDisclosure THEN DisclosureForbidden
+        IF priorNoticePracticable AND priorNoticeLegallyPermissible AND (NOT priorWrittenNoticeGiven) THEN DisclosureForbidden
+        IF isSupplierDisclosingCustomerSensitiveData AND (NOT sensitiveDataConsentAndThirdPartyProtectionsSatisfied) THEN DisclosureNeedsReview
+        OTHERWISE DisclosurePermitted
+
+DECLARE IncidentDuties HAS
+    immediateReasonableInvestigationCorrectionRemediation IS A BOOLEAN
+    notifyCustomerAsSoonAsPracticableFromDiscovery IS A BOOLEAN
+    reasonableFurtherInformationAndAssistance IS A BOOLEAN
+
+GIVEN actualOrApparentTheftUnauthorizedUseOrDisclosure IS A BOOLEAN
+      concernsCustomerSensitiveData IS A BOOLEAN
+      customerReasonablyRequestedFurtherHelp IS A BOOLEAN
+GIVETH AN IncidentDuties
+`sensitive data incident duties` MEANS
+    IncidentDuties triggered triggered (triggered AND customerReasonablyRequestedFurtherHelp)
+  WHERE
+    triggered MEANS actualOrApparentTheftUnauthorizedUseOrDisclosure AND concernsCustomerSensitiveData
+
+DECLARE DisposalChoice IS ONE OF ReturnToDiscloser, DestroyOrPermanentlyErase, ChoicePending
+DECLARE DisposalTrigger IS ONE OF RequestAtEnd, RequestOrEnd
+DECLARE DisposalDuties HAS
+    legallyRequiredCopiesMayBeRetainedUnderConfidentiality IS A BOOLEAN
+    promptReturnRequired IS A BOOLEAN
+    promptDestructionOrErasureRequired IS A BOOLEAN
+    writtenErasureAcknowledgmentRequired IS A BOOLEAN
+    reviewNeededForDisposalChoice IS A BOOLEAN
+
+GIVEN confidentialCopy IS A BOOLEAN
+      customerDataHeldBySupplier IS A BOOLEAN
+      legallyRequiredCopy IS A BOOLEAN
+      endedInWholeOrPart IS A BOOLEAN
+      discloserRequested IS A BOOLEAN
+      option IS A DisposalChoice
+      acknowledgmentRequested IS A BOOLEAN
+      reading IS A DisposalTrigger
+GIVETH A DisposalDuties
+`disposal and retention duties for copy` MEANS
+    DisposalDuties legalRetention (triggered AND option = ReturnToDiscloser)
+        destroy (destroy AND acknowledgmentRequested) (triggered AND option = ChoicePending)
+  WHERE
+    legalRetention MEANS confidentialCopy AND legallyRequiredCopy
+    triggered MEANS (confidentialCopy OR customerDataHeldBySupplier) AND NOT legallyRequiredCopy
+        AND (IF reading = RequestAtEnd THEN endedInWholeOrPart AND discloserRequested ELSE endedInWholeOrPart OR discloserRequested)
+    destroy MEANS triggered AND option = DestroyOrPermanentlyErase
+
+`disclosure changes ownership` MEANS FALSE
+`confidentiality limits Customer contractual IP use or ownership` MEANS FALSE
+
+GIVEN breachThreatenedAttemptedOrActual IS A BOOLEAN
+GIVETH A BOOLEAN
+`discloser may immediately seek injunction` MEANS breachThreatenedAttemptedOrActual
+
+DECLARE SecurityAuditKind IS ONE OF
+    OrdinaryComplianceAudit
+    RegulatorOrLawEnforcementAuditOrInvestigation
+    ReasonableSuspicionOfPotentiallyCriminalIrregularity
+    DataProtectionInvestigation
+
+GIVEN authorizedRequester IS A BOOLEAN
+      reasonableTime IS A BOOLEAN
+      coveredFacilityDataRecordsAndPurpose IS A BOOLEAN
+      kind IS A SecurityAuditKind
+      advanceNoticeEffectiveOn IS A MAYBE DATE
+      accessOn IS A DATE
+GIVETH A BOOLEAN
+`Supplier must provide security and regulatory audit access` MEANS
+    authorizedRequester AND reasonableTime AND coveredFacilityDataRecordsAndPurpose
+        AND ((NOT (kind = OrdinaryComplianceAudit))
+            OR `has happened by` advanceNoticeEffectiveOn (accessOn - 10))
+
+GIVEN infoIsPersonallyIdentifiableOrFinancial IS A BOOLEAN
+      concernsFormerCurrentOrProspectiveCustomerClientsCustomersOrEmployees IS A BOOLEAN
+GIVETH A BOOLEAN
+`Customer Sensitive Data under glossary` MEANS
+    infoIsPersonallyIdentifiableOrFinancial AND concernsFormerCurrentOrProspectiveCustomerClientsCustomersOrEmployees
