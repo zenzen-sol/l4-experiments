@@ -25,13 +25,13 @@ GIVEN facts IS A DeliveryFacts
 GIVETH A DeliveryAssessment
 `assess scheduled delivery` MEANS
     DeliveryAssessment delivered mayElect (IF isJust election THEN facts's paidForDeliverable ELSE 0)
-        refundDue (IF isJust election THEN `dated duty status` refundDue facts's refundedOn asOf ELSE NotApplicable)
+        refundDue (IF isJust election THEN `dated duty status` refundDue (facts's refundedOn) asOf ELSE NotApplicable)
   WHERE
     asOf MEANS facts's reviewDate
-    delivered MEANS `dated duty status` facts's deliveryDue facts's deliveredOn asOf
+    delivered MEANS `dated duty status` (facts's deliveryDue) (facts's deliveredOn) asOf
     mayElect MEANS delivered = Missed OR delivered = PerformedLate
     election MEANS
-        CONSIDER `verified notice from` Customer facts's lateDeliveryElection asOf
+        CONSIDER `verified notice from` Customer (facts's lateDeliveryElection) asOf
         WHEN NOTHING THEN NOTHING
         WHEN JUST date THEN
             CONSIDER facts's deliveryDue
