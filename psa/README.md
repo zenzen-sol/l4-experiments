@@ -4,6 +4,7 @@ This project models the **2012_01_22 PSA (MS Word format).doc** form. The party 
 
 - [Clause-to-rule map and interpretation choices](clause-map.md)
 - [Scenario expectations and actual results](scenario-results.md)
+- [Statecharts, TLA+ models, and L4 replay checks](statecharts/README.md)
 
 ## Run the model
 

@@ -30,3 +30,15 @@ jobs:
 
       - name: Run L4 type checks and scenario tests
         run: python3 psa/verify.py "$RUNNER_TEMP/l4"
+
+      - name: Install TLC 1.7.4
+        env:
+          TLC_JAR_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          TLC_JAR_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+        run: |
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --fail --silent --show-error --location --retry 3 "$TLC_JAR_URL" --output "$jar"
+          printf '%s  %s\n' "$TLC_JAR_SHA256" "$jar" | sha256sum --check
+
+      - name: Check PSA statecharts and replay L4 decisions
+        run: python3 -B psa/verify_statecharts.py --tlc "$RUNNER_TEMP/tla2tools.jar" --l4 "$RUNNER_TEMP/l4"

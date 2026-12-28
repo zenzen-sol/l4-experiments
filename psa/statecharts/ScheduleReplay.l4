@@ -1,0 +1,47 @@
+IMPORT daydate
+IMPORT psa_core
+IMPORT psa_commercial
+
+§ `Representative Schedule chart paths against actual PSA evaluator`
+
+noticeDay MEANS YMD 2026 1 1
+day29 MEANS YMD 2026 1 30
+day30 MEANS YMD 2026 1 31
+day31 MEANS YMD 2026 2 1
+day61 MEANS YMD 2026 3 3
+
+GIVEN day IS A DATE
+GIVETH A MAYBE FormalNotice
+customerNotice MEANS JUST (FormalNotice Customer TRUE PersonalDelivery TRUE FALSE TRUE TRUE (JUST day))
+
+cureOpen MEANS `assess Customer termination for breach` TRUE (customerNotice noticeDay) TRUE NOTHING (customerNotice day30) day30
+#ASSERT cureOpen's supplierCureDueOn = JUST day30
+#ASSERT cureOpen's cureStatusOnReviewDate = Pending
+#ASSERT NOT cureOpen's terminationNoticeEffective
+
+timely MEANS `assess Customer termination for breach` TRUE (customerNotice noticeDay) TRUE (JUST day30) (customerNotice day31) day31
+#ASSERT NOT timely's customerMayGiveTerminationNotice
+#ASSERT NOT timely's terminationNoticeEffective
+
+uncured MEANS `assess Customer termination for breach` TRUE (customerNotice noticeDay) TRUE NOTHING NOTHING day31
+#ASSERT uncured's customerMayGiveTerminationNotice
+#ASSERT NOT uncured's terminationNoticeEffective
+
+electedAfterLateCure MEANS `assess Customer termination for breach` TRUE (customerNotice noticeDay) TRUE (JUST day31) (customerNotice day31) day31
+#ASSERT electedAfterLateCure's terminationNoticeEffective
+
+#ASSERT `Customer convenience termination date` (customerNotice noticeDay) (JUST day29) day29 = NOTHING
+#ASSERT `Customer convenience termination date` (customerNotice noticeDay) (JUST day30) day29 = JUST day30
+
+lateDelivery MEANS `assess scheduled delivery` (DeliveryFacts (JUST day30) NOTHING NOTHING TRUE 200 NOTHING day31)
+#ASSERT lateDelivery's customerMayElectTermination
+#ASSERT lateDelivery's refundDueOn = NOTHING
+
+deliveryElected MEANS `assess scheduled delivery` (DeliveryFacts (JUST day30) NOTHING (customerNotice day31) TRUE 200 NOTHING day31)
+#ASSERT deliveryElected's refundDueOn = JUST day61
+#ASSERT deliveryElected's refundAmount = 200
+
+#ASSERT `orderly wind-down required` TRUE TRUE FALSE
+#ASSERT `orderly wind-down required` TRUE FALSE TRUE
+#ASSERT NOT (`orderly wind-down required` TRUE FALSE FALSE)
+#ASSERT NOT (`orderly wind-down required` FALSE TRUE TRUE)

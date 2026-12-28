@@ -40,6 +40,21 @@ def check_result(report, name):
             raise RuntimeError(f"{name} diagnostic\n{diagnostic}")
 
 
+
+def check_assertions(report, source):
+    check_result(report, source.name)
+    assertions = [result for result in report["results"] if result["kind"] == "assertion"]
+    expected_count = sum(line.startswith("#ASSERT ") for line in source.read_text().splitlines())
+    if not assertions or len(assertions) != expected_count:
+        raise RuntimeError(
+            f"{source.name} expected {expected_count} assertions, ran {len(assertions)}"
+        )
+    failures = [result for result in assertions if result.get("value") is not True]
+    if failures:
+        raise RuntimeError(f"{source.name} assertion failures\n{json.dumps(failures, indent=2)}")
+    return len(assertions)
+
+
 def verify(compiler):
     print(invoke(compiler, "--version").strip())
     for source in sorted(DIRECTORY.glob("*.l4")):
@@ -48,21 +63,12 @@ def verify(compiler):
 
     for suite, expected_traces in SUITES.items():
         report = json.loads(invoke(compiler, "run", suite, "--json"))
-        check_result(report, suite)
-        assertions = [result for result in report["results"] if result["kind"] == "assertion"]
-        expected_count = sum(
-            line.startswith("#ASSERT ") for line in (DIRECTORY / suite).read_text().splitlines()
-        )
-        if not assertions or len(assertions) != expected_count:
-            raise RuntimeError(f"{suite} expected {expected_count} assertions, ran {len(assertions)}")
-        failures = [result for result in assertions if result.get("value") is not True]
-        if failures:
-            raise RuntimeError(f"{suite} assertion failures\n{json.dumps(failures, indent=2)}")
+        assertion_count = check_assertions(report, DIRECTORY / suite)
 
         traces = tuple(result["value"] for result in report["results"] if result["kind"] != "assertion")
         if traces != expected_traces:
             raise RuntimeError(f"{suite} unexpected trace verdicts\n{traces}")
-        print(f"{suite} passed {len(assertions)} assertions and {len(traces)} traces")
+        print(f"{suite} passed {assertion_count} assertions and {len(traces)} traces")
         for verdict in traces:
             print(f"  {verdict.splitlines()[0].rstrip(':')}")
 

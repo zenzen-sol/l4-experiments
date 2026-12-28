@@ -1,0 +1,48 @@
+---
+title: "PSA invoice payment and Supplier cure right"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Invoice
+    lg1: Deadline open
+    lg2: Payment complete
+    lg3: Termination option
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 teal
+  class lg3 orange
+  s0: Awaiting invoice
+  s1: Fully disputed: no payment duty
+  s2: Premature invoice: no payment duty
+  s3: Payment window open
+  s4: Paid on time
+  s5: Overdue, awaiting qualifying notice
+  s6: Paid late without qualifying notice
+  s7: Cure window open
+  s8: Cured on time
+  s9: Unpaid after cure: both permit termination
+  s10: Paid after cure: readings differ
+  [*] --> s0
+  s0 --> s1: All charges disputed in good faith
+  s0 --> s2: Deliverable invoiced before Acceptance
+  s0 --> s3: Valid invoice received
+  s3 --> s4: Balance paid in full
+  s3 --> s5: 60-day payment window expires
+  s5 --> s6: Balance paid in full or Balance clears on notice day
+  s5 --> s7: Qualifying written notice received
+  s7 --> s6: Balance clears on notice day
+  s7 --> s8: Balance paid in full
+  s7 --> s9: 30-day cure window expires
+  s9 --> s10: Balance paid in full
+  class s0 blue
+  class s1 blue
+  class s2 blue
+  class s3 blue
+  class s4 teal
+  class s5 yellow
+  class s6 teal
+  class s7 yellow
+  class s8 teal
+  class s9 orange
+  class s10 orange
