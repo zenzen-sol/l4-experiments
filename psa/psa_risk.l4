@@ -186,8 +186,8 @@ GIVETH A BOOLEAN
         AND evidence's requiredCoverageScopeAndBeneficiariesMet
         AND evidence's satisfactoryCertificatesFurnished
         AND ((NOT limits's statutoryMinimumGoverns) OR evidence's statutoryMinimumMet)
-        AND evidence's perOccurrenceLimit >= fromMaybe 0 limits's perOccurrenceMinimum
-        AND evidence's aggregateLimit >= fromMaybe 0 limits's aggregateMinimum
+        AND evidence's perOccurrenceLimit >= fromMaybe 0 (limits's perOccurrenceMinimum)
+        AND evidence's aggregateLimit >= fromMaybe 0 (limits's aggregateMinimum)
   WHERE
     limits MEANS `Exhibit 1 minimum limits` form
 

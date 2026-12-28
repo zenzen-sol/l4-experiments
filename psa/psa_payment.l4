@@ -90,7 +90,7 @@ GIVETH A NUMBER
   WHERE
     creditsThrough MEANS sum (map amountOf creditsByDate)
     amountOf credit MEANS credit's towardUndisputedAmount
-    creditsByDate MEANS filter (GIVEN credit YIELD credit's creditedOn <= through) invoice's credits
+    creditsByDate MEANS filter (GIVEN credit YIELD credit's creditedOn <= through) (invoice's credits)
 
 GIVEN invoice IS AN InvoiceFacts
       deadline IS A DATE
@@ -137,7 +137,7 @@ GIVETH A PaymentAssessment
                 IF receipt < invoice's issuedOn THEN
                     PaymentAssessment ReviewRequired amount NOTHING balance NOTHING NOTHING ReviewRequired FALSE
                 IF receipt > asOf THEN awaitingReceipt
-                IF (NOT invoice's otherwiseValid) OR (NOT (`invoice timing permitted` invoice's basis invoice's issuedOn)) OR amount = 0 THEN
+                IF (NOT invoice's otherwiseValid) OR (NOT (`invoice timing permitted` (invoice's basis) (invoice's issuedOn))) OR amount = 0 THEN
                     PaymentAssessment NotApplicable amount NOTHING balance NOTHING NOTHING NotApplicable FALSE
                 OTHERWISE `assess payable invoice` invoice receipt
   WHERE
@@ -148,7 +148,7 @@ GIVETH A PaymentAssessment
     invalidInputs MEANS NOT (invoice's terms = MasterTerms)
         OR invoice's goodFaithDisputedAmount < 0
         OR invoice's grossAmount < invoice's goodFaithDisputedAmount
-        OR any (GIVEN credit YIELD credit's towardUndisputedAmount < 0) invoice's credits
+        OR any (GIVEN credit YIELD credit's towardUndisputedAmount < 0) (invoice's credits)
 
 GIVEN invoice IS AN InvoiceFacts
       receipt IS A DATE
@@ -158,7 +158,7 @@ GIVETH A PaymentAssessment
   WHERE
     due MEANS receipt + `invoice payment days`
     amount MEANS invoice's grossAmount - invoice's goodFaithDisputedAmount
-    balance MEANS `undisputed amount outstanding` invoice invoice's caseAsOf
+    balance MEANS `undisputed amount outstanding` invoice (invoice's caseAsOf)
     payment MEANS `invoice balance status at deadline` invoice due
     noticeDate MEANS `qualifying nonpayment notice date` invoice due
     cureEnd MEANS `days after known date` noticeDate `nonpayment cure days`

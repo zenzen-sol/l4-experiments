@@ -80,9 +80,9 @@ GIVETH A BOOLEAN
 `voluntary disclosure permitted by Article 7` MEANS
     BRANCH
         IF disclosure's info's customerSensitive AND disclosure's receiver = Supplier THEN sensitiveRoute
-        IF disclosure's receiver = Supplier AND `covered as Customer Data in Supplier hands` disclosure's info
+        IF disclosure's receiver = Supplier AND `covered as Customer Data in Supplier hands` (disclosure's info)
             AND (NOT disclosure's necessaryForContractPurpose) THEN FALSE
-        IF NOT (`protected as Confidential Information` disclosure's info) THEN TRUE
+        IF NOT (`protected as Confidential Information` (disclosure's info)) THEN TRUE
         IF disclosure's priorWrittenConsent THEN TRUE
         IF disclosure's info's customerSensitive THEN FALSE
         IF disclosure's receiver = Customer AND disclosure's recipient = EmployeeOfCustomerAffiliate THEN TRUE
